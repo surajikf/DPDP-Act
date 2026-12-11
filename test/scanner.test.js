@@ -1,0 +1,63 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { isPublicIp, normaliseUrl, resolvePublic, startProxy } from '../lib/netguard.js';
+import { scan } from '../lib/scanner.js';
+import { closeBrowser } from '../lib/browser.js';
+import { startFixture } from './fixture.js';
+
+after(closeBrowser);
+
+test('internal addresses are blocked', () => {
+  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.1.1', '172.20.0.1', '169.254.169.254', '0.0.0.0',
+    '::1', '::', 'fd00::1', 'fe80::1', '::ffff:127.0.0.1', '64:ff9b::7f00:1', '2002:7f00:1::']) {
+    assert.equal(isPublicIp(ip), false, ip);
+  }
+  assert.equal(isPublicIp('8.8.8.8'), true);
+  assert.equal(isPublicIp('2606:4700:4700::1111'), true);
+});
+
+test('unsafe addresses are rejected', async () => {
+  assert.throws(() => normaliseUrl('file:///etc/passwd'));
+  assert.throws(() => normaliseUrl('http://user:pass@example.com'));
+  assert.throws(() => normaliseUrl('intranet'));
+  await assert.rejects(resolvePublic('localhost', 80));
+  await assert.rejects(resolvePublic('2130706433', 80));
+  await assert.rejects(resolvePublic('8.8.8.8', 22));
+  await assert.rejects(scan('http://127.0.0.1/'));
+});
+
+test('proxy refuses internal targets', async () => {
+  const proxy = await startProxy();
+  const status = await new Promise((resolve, reject) => {
+    const { port } = new URL(proxy.url);
+    http.get({ host: '127.0.0.1', port, path: 'http://127.0.0.1/' }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject);
+  });
+  await proxy.close();
+  assert.equal(status, 403);
+});
+
+test('sample site is scanned and scored', async () => {
+  process.env.ALLOW_PRIVATE_HOSTS = '127.0.0.1:4010';
+  const server = await startFixture();
+  try {
+    const result = await scan('http://127.0.0.1:4010/');
+    const status = Object.fromEntries(result.findings.map((f) => [f.id, f.status]));
+    assert.equal(status['policy-exists'], 'pass');
+    assert.equal(status['policy-withdraw'], 'fail');
+    assert.equal(status['policy-board'], 'fail');
+    assert.equal(status['trackers-before-consent'], 'fail');
+    assert.equal(status['form-prechecked'], 'fail');
+    assert.equal(status['form-notice'], 'fail');
+    assert.equal(status['https'], 'fail');
+    assert.equal(status['policy-dpdp'], 'fail');
+    assert.equal(status['form-minimal'], 'pass');
+    assert.equal(result.grade, 'D');
+    assert.ok(result.areas.length >= 4 && result.exposure.includes('250'));
+    assert.ok(result.score > 0 && result.score < 100);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    delete process.env.ALLOW_PRIVATE_HOSTS;
+  }
+});

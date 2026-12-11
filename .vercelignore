@@ -1,0 +1,6 @@
+# Never upload local data or secrets. Set settings in the Vercel dashboard instead.
+data/
+.env*
+!.env.example
+.claude/
+test/

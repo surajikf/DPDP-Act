@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "web", "runtimeExecutable": "npm", "runtimeArgs": ["start"], "port": 3000 },
+    { "name": "sample-site", "runtimeExecutable": "node", "runtimeArgs": ["test/fixture.js"], "port": 4010 }
+  ]
+}

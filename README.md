@@ -1,0 +1,32 @@
+# DPDP Compliance Checker (Version 1)
+
+Checks a website's public pages for signs of DPDP readiness, gives a score and collects leads.
+
+## Run
+
+    npm install
+    copy .env.example .env.local   # set ADMIN_PASSWORD and branding
+    npm run dev                    # http://localhost:3000
+    npm test
+
+Needs Node 22.13 or newer and Chrome or Edge (or BROWSER_PATH). Leads: /admin (user `admin`).
+
+## Google Sheet
+
+Checks and leads can be copied to a Google Sheet as they happen. See [google-sheet/SETUP.md](google-sheet/SETUP.md).
+
+To put it online on Vercel or a VPS, see [DEPLOY.md](DEPLOY.md).
+
+## Before going live
+
+- Put your branding in `.env.local` and have a lawyer review `app/privacy/page.js` and the check wording in `lib/checks.js`.
+- Host on a server that can run a browser, behind HTTPS and a reverse proxy that sets `X-Forwarded-For` and limits requests.
+- Block the server from reaching your internal network at the firewall as a second safeguard.
+- Back up `data/app.db` securely. It holds personal data.
+
+## Limits
+
+- Automated checks only. This is not a compliance certificate.
+- Policy checks match English wording, so every result needs a person to confirm it.
+- Pop-up forms, pages behind a login and mobile apps are not checked.
+- Some sites block automated visits; the tool reports this and does not try to get around it.
