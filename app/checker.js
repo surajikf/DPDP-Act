@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { withBase } from '../lib/base.js';
 const LABEL = { pass: 'Pass', fail: 'Fail', review: 'Needs review', na: 'Not applicable' };
 const STEPS = [
   'Opening the website',
@@ -24,7 +25,7 @@ const OFFLINE = 'We could not reach our server. Check your internet connection a
 
 async function post(url, body, { signal } = {}) {
   try {
-    return await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+    return await fetch(withBase(url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
   } catch (error) {
     if (error.name === 'AbortError' || error.name === 'TimeoutError') throw friendly('This took too long. Please try again.');
     throw friendly(OFFLINE);
@@ -593,7 +594,7 @@ function ReviewForm({ url, reason, company, phone }) {
         <label>Work email<input name="email" type="email" required maxLength={200} autoComplete="email" /></label>
       </div>
       <label>Phone (optional, for a faster reply)<input name="phone" type="tel" maxLength={20} autoComplete="tel" /></label>
-      <label className="tick"><input type="checkbox" name="consent" required /> I agree that {company} may use these details to review my website and contact me about it. See our <a href="/privacy" target="_blank">Privacy Policy</a>.</label>
+      <label className="tick"><input type="checkbox" name="consent" required /> I agree that {company} may use these details to review my website and contact me about it. See our <a href={withBase('/privacy')} target="_blank">Privacy Policy</a>.</label>
       <label className="tick"><input type="checkbox" name="marketing" /> Send me occasional DPDP updates and offers. (optional)</label>
       <button disabled={busy}>{busy ? 'Sending…' : 'Request my free review'}</button>
     </form>
@@ -792,7 +793,7 @@ export default function Checker({ company, email, phone, emails = false, site = 
             {emails && <li>A copy of your summary by email</li>}
           </ul>
           {error && <p className="error" role="alert">{error}</p>}
-          <p className="small muted">Free, with no obligation. We use these details to send your plan and to follow up about it. See our <a href="/privacy" target="_blank">Privacy Policy</a>.</p>
+          <p className="small muted">Free, with no obligation. We use these details to send your plan and to follow up about it. See our <a href={withBase('/privacy')} target="_blank">Privacy Policy</a>.</p>
           <div className="two">
             <label>Name<input name="name" required maxLength={100} autoComplete="name" /></label>
             <label>Work email<input name="email" type="email" required maxLength={200} autoComplete="email" /></label>

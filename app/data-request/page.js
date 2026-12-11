@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 
+import { withBase } from '../../lib/base.js';
 export default function DataRequest() {
   const [message, setMessage] = useState('');
   const [sent, setSent] = useState(false);
@@ -13,7 +14,7 @@ export default function DataRequest() {
     const body = Object.fromEntries(new FormData(form));
     setBusy(true); setMessage('');
     try {
-      const response = await fetch('/api/data-request', {
+      const response = await fetch(withBase('/api/data-request'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000),
       });
       const data = await response.json().catch(() => ({}));
@@ -34,7 +35,7 @@ export default function DataRequest() {
     <>
       <h1>Data requests and grievances</h1>
       <form onSubmit={submit} className="card">
-        <p>We use these details only to answer your request. See our <a href="/privacy">Privacy Policy</a>.</p>
+        <p>We use these details only to answer your request. See our <a href={withBase('/privacy')}>Privacy Policy</a>.</p>
         <label>Email<input name="email" type="email" required maxLength={200} /></label>
         <label>Request
           <select name="type">

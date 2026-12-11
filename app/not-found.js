@@ -1,3 +1,4 @@
+import { withBase } from '../lib/base.js';
 export const metadata = { title: 'Page not found | IKF' };
 
 export default function NotFound() {
@@ -6,7 +7,7 @@ export default function NotFound() {
       <p className="eyebrow-dark">Page not found</p>
       <h1>This page does not exist</h1>
       <p>The link may be old or mistyped. You can still check your website against the DPDP Act in about two minutes.</p>
-      <a className="button" href="/">Check my website free</a>
+      <a className="button" href={withBase('/')}>Check my website free</a>
     </section>
   );
 }

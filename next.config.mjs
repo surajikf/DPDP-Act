@@ -3,7 +3,13 @@
 // such as browsers.json by path when it starts.
 const chromiumFiles = ['./node_modules/@sparticuz/chromium/**', './node_modules/playwright-core/**'];
 
+// BASE_PATH=/dpdp-check serves the whole checker under that path, for running it inside
+// another website (see INTEGRATION.md). Leave it empty on its own domain. Read at build time.
+const basePath = (process.env.BASE_PATH || '').trim().replace(/\/+$/, '').replace(/^(?=[^/])/, '/');
+
 export default {
+  basePath,
+  env: { NEXT_PUBLIC_BASE_PATH: basePath },
   serverExternalPackages: ['playwright-core', '@sparticuz/chromium', '@libsql/client', 'postgres'],
   outputFileTracingIncludes: {
     '/api/scan': chromiumFiles,

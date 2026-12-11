@@ -1,6 +1,6 @@
 # Putting the checker online
 
-The same code runs on **Vercel** or on a **VPS** (any Linux server you can SSH into). Pick one.
+The same code runs on **Vercel** or on a **VPS** (any Linux server you can SSH into). Pick one. To run it inside the IKF website itself (www.ikf.co.in/dpdp-check), see [INTEGRATION.md](INTEGRATION.md).
 
 | | Vercel | VPS |
 |---|---|---|

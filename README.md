@@ -15,7 +15,7 @@ Needs Node 22.13 or newer and Chrome or Edge (or BROWSER_PATH). Leads: /admin (u
 
 Checks and leads can be copied to a Google Sheet as they happen. See [google-sheet/SETUP.md](google-sheet/SETUP.md).
 
-To put it online on Vercel or a VPS, see [DEPLOY.md](DEPLOY.md).
+To put it online on Vercel or a VPS, see [DEPLOY.md](DEPLOY.md). To add it inside the IKF website at www.ikf.co.in/dpdp-check, see [INTEGRATION.md](INTEGRATION.md).
 
 ## Before going live
 

@@ -4,6 +4,7 @@ import { enrich } from '../../lib/leads.js';
 import { queueDelete, queueDeleteRequest } from '../../lib/sheet.js';
 import { escapeHtml as e } from '../../lib/http.js';
 import { denied } from '../../lib/admin-auth.js';
+import { CHECK_PATH, withBase } from '../../lib/base.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -47,17 +48,17 @@ export async function GET(request) {
   td:nth-child(2){font-weight:700}small{color:#5a6478}</style>
   ${warning ? `<p style="background:#fde4e1;color:#b42318;padding:10px 12px;border-radius:6px"><b>Warning:</b> ${e(warning)} See DEPLOY.md.</p>` : ''}
   <h1>Leads</h1>
-  <p>${leads.filter((l) => l.priority.startsWith('Hot')).length} hot of ${leads.length}. <a href="/admin?format=csv">Download CSV</a>
+  <p>${leads.filter((l) => l.priority.startsWith('Hot')).length} hot of ${leads.length}. <a href="${withBase('/admin?format=csv')}">Download CSV</a>
   · Database: ${databaseKind()}
   · ${process.env.SHEET_WEBHOOK_URL ? `Google Sheet sync on${waiting ? `, ${waiting} rows waiting to send` : ', up to date'}` : 'Google Sheet sync off'}
   · ${!process.env.SHEET_WEBHOOK_URL ? 'Emails off' : failing ? `<b style="color:#b91c1c">${failing} email(s) failing: update the Apps Script and run setup (see google-sheet/SETUP.md)</b>` : 'Emails on'}${process.env.SHEET_WEBHOOK_URL && scheduled ? `, ${scheduled} recheck email(s) scheduled` : ''}</p>
-  <form action="/dpdp-check" method="get" target="_blank" style="margin:0 0 16px">
+  <form action="${CHECK_PATH}" method="get" target="_blank" style="margin:0 0 16px">
     <label>Link for a prospect: <input name="site" placeholder="clientwebsite.com" required maxlength="200" style="padding:4px 6px"></label>
-    <button>Open link</button> <small>Opens /dpdp-check?site=… on this domain, with their site filled in. Copy it from the address bar.</small>
+    <button>Open link</button> <small>Opens ${CHECK_PATH}?site=… on this domain, with their site filled in. Copy it from the address bar.</small>
   </form>
   ${table(['Date', 'Priority', 'Name', 'Email', 'Phone', 'Website', 'Score', 'Biggest gap and opening line', 'Marketing'], leads.map((l) =>
     `<tr>${cells([l.created.slice(0, 10), l.priority, l.name, l.email, l.phone, l.url, `${l.score ?? ''} ${l.grade}`])}
-    <td><b>${e(l.gap)}</b><br><small>${e(l.opener)}</small></td><td>${l.marketing ? 'Yes' : 'No'}</td><td>${l.kind === 'review' ? '<small>Check failed</small>' : `<a href="/api/report/${e(l.token)}">Complete PDF</a>`}<br>${remove('lead', l.id)}</td></tr>`))}
+    <td><b>${e(l.gap)}</b><br><small>${e(l.opener)}</small></td><td>${l.marketing ? 'Yes' : 'No'}</td><td>${l.kind === 'review' ? '<small>Check failed</small>' : `<a href="${withBase(`/api/report/${e(l.token)}`)}">Complete PDF</a>`}<br>${remove('lead', l.id)}</td></tr>`))}
   <h1>Data requests</h1>
   ${table(['Date', 'Email', 'Type', 'Message'], requests.map((r) =>
     `<tr>${cells([r.created.slice(0, 10), r.email, r.type, r.message])}<td>${remove('request', r.id)}</td></tr>`))}`;
@@ -69,7 +70,11 @@ export async function POST(request) {
   if (refused) return refused;
   // Browsers resend the password automatically, so reject posts from other sites.
   const origin = request.headers.get('origin');
-  if (!origin || new URL(origin).host !== request.headers.get('host')) return new Response('Forbidden', { status: 403 });
+  // Behind a proxy (Plesk, nginx) the public host may arrive in X-Forwarded-Host instead.
+  const hosts = [request.headers.get('host'), ...(request.headers.get('x-forwarded-host') || '').split(',')].map((h) => (h || '').trim()).filter(Boolean);
+  let from = '';
+  try { from = new URL(origin).host; } catch { /* not a URL */ }
+  if (!from || !hosts.includes(from)) return new Response('Forbidden', { status: 403 });
   const form = await request.formData();
   const id = Number(form.get('id'));
   if (form.get('kind') === 'lead') {
@@ -81,5 +86,5 @@ export async function POST(request) {
     await queueDeleteRequest(id);
   }
   sendAfter();
-  return new Response(null, { status: 303, headers: { Location: '/admin' } });
+  return new Response(null, { status: 303, headers: { Location: withBase('/admin') } });
 }

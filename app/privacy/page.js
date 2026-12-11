@@ -1,5 +1,6 @@
 import { BRAND } from '../../lib/brand.js';
 
+import { withBase } from '../../lib/base.js';
 export const metadata = { title: 'Privacy Policy' };
 
 export default function Privacy() {
@@ -16,7 +17,7 @@ export default function Privacy() {
       <h2>How long we keep it</h2>
       <p>We delete these records after {BRAND.leadRetentionMonths} months, or sooner if you ask.</p>
       <h2>Your rights</h2>
-      <p>You may access, correct, update or erase your data, nominate someone to act for you, and withdraw consent at any time using our <a href="/data-request">data request form</a>.</p>
+      <p>You may access, correct, update or erase your data, nominate someone to act for you, and withdraw consent at any time using our <a href={withBase('/data-request')}>data request form</a>.</p>
       <h2>Complaints and contact</h2>
       <p>Send grievances to our privacy contact at {BRAND.contactEmail} or {BRAND.contactPhone}. If we do not resolve your grievance, you may complain to the Data Protection Board of India.</p>
       <h2>Cookies and security</h2>
