@@ -17,7 +17,12 @@ export default {
   },
   poweredByHeader: false,
   async headers() {
-    return [{
+    // Keep the admin page and the API out of search results.
+    const noindex = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }];
+    return [
+      { source: '/admin', headers: noindex },
+      { source: '/api/:path*', headers: noindex },
+      {
       source: '/:path*',
       headers: [
         { key: 'X-Content-Type-Options', value: 'nosniff' },

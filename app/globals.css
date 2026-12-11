@@ -430,3 +430,12 @@ main > h1:first-child { margin-top: 36px; }
 
 /* Shared link: the visitor's own site in the headline */
 .site-name { overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--gold, #fecb1a); text-decoration-thickness: 3px; text-underline-offset: 6px; }
+
+/* DPDP explainer and FAQ */
+.law .tile p b { color: var(--brand-dark, #17008a); }
+.faq details { border: 1px solid #e6e3f3; border-radius: 12px; background: #fff; margin: 0 0 10px; padding: 0 16px; }
+.faq summary { cursor: pointer; font-weight: 700; padding: 14px 0; list-style-position: outside; color: var(--night, #14112b); }
+.faq summary::marker { color: var(--purple); }
+.faq details[open] summary { color: var(--brand-dark, #17008a); }
+.faq details p { margin: 0 0 14px; line-height: 1.6; color: #3d3a52; }
+.law .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }

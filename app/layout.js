@@ -2,20 +2,34 @@ import { Sora } from 'next/font/google';
 import './globals.css';
 import { BRAND, DISCLAIMER } from '../lib/brand.js';
 import { withBase } from '../lib/base.js';
+import { SEO, shareImage } from '../lib/seo.js';
+import { publicHome } from '../lib/origin.js';
 
 // IKF's site uses Sora. next/font downloads it at build time and serves it locally.
 const sora = Sora({ subsets: ['latin'], display: 'swap', variable: '--font-sora' });
 
-export const metadata = {
-  title: `${BRAND.product} | ${BRAND.company}`,
-  description: "Check how ready your website is for India's Digital Personal Data Protection Act. A free tool by IKF.",
-};
+// Read on each request, so the public address (PUBLIC_URL, or Vercel's domain) is current.
+export async function generateMetadata() {
+  const home = await publicHome();
+  return {
+    // Absolute links in tags (share image, canonical) are built from the site's origin.
+    metadataBase: home ? new URL(new URL(home).origin) : undefined,
+    title: { default: `${SEO.title} | ${BRAND.company}`, template: `%s | ${BRAND.company} ${BRAND.product}` },
+    description: SEO.description,
+    applicationName: `${BRAND.company} ${BRAND.product}`,
+    authors: [{ name: BRAND.legalName, url: BRAND.website }],
+    publisher: BRAND.legalName,
+    openGraph: { type: 'website', siteName: `${BRAND.company} ${BRAND.product}`, locale: 'en_IN', title: SEO.shareTitle, description: SEO.description, images: shareImage(home) },
+    twitter: { card: 'summary_large_image', title: SEO.shareTitle, description: SEO.description, images: shareImage(home) },
+    formatDetection: { telephone: false },
+  };
+}
 export const dynamic = 'force-dynamic';
 
 export default function RootLayout({ children }) {
   const tel = BRAND.contactPhone.replace(/[^\d+]/g, '');
   return (
-    <html lang="en" className={sora.variable}>
+    <html lang="en-IN" className={sora.variable}>
       <body>
         <a href="#main" className="skip-link">Skip to main content</a>
         <header className="site-header">

@@ -130,6 +130,36 @@ If the main IKF site is itself a Next.js app run behind this same nginx, this bl
 </form>
 ```
 
+## Search engines (SEO)
+
+The checker already provides everything search engines need for its own pages:
+
+- **Page title and description:** "DPDP Compliance Checker: Free DPDP Act Website Check".
+- **Canonical address:** `https://www.ikf.co.in/dpdp-check`, taken from `PUBLIC_URL`.
+- **Share image** for WhatsApp, LinkedIn and email.
+- **Structured data:** `WebApplication` and `FAQPage`.
+- **A DPDP Act explainer and FAQ**, written into the page itself so Google can read it.
+- **Its own sitemap** at `/dpdp-check/sitemap.xml`.
+- **Kept out of Google:** `/admin` and the API (`noindex` headers), and prefilled `?site=` links (`noindex`, with the canonical pointing to the main page).
+
+Because the checker lives inside www.ikf.co.in, **the main site** must do these steps:
+
+1. **robots.txt** (the main site's, at `https://www.ikf.co.in/robots.txt`). Add:
+   ```
+   Disallow: /dpdp-check/admin
+   Disallow: /dpdp-check/api/
+   Sitemap: https://www.ikf.co.in/dpdp-check/sitemap.xml
+   ```
+   Make sure nothing in it blocks `/dpdp-check` itself.
+2. **Google Search Console:** submit `https://www.ikf.co.in/dpdp-check/sitemap.xml` under **Sitemaps**. Then use **URL Inspection → Request indexing** for `https://www.ikf.co.in/dpdp-check`.
+3. **Internal links** (these matter most for ranking):
+   - A main menu or header item, "Free DPDP Check".
+   - A link from the IKF services pages related to data privacy or compliance.
+   - A link from the home page.
+   - A link in every DPDP-related blog post, with descriptive link text such as "free DPDP compliance checker", not "click here".
+4. **The main site's sitemap** may also list `https://www.ikf.co.in/dpdp-check`.
+5. **Cloudflare:** do not block search engine bots on `/dpdp-check`, for example with "Bot Fight Mode" or challenges.
+
 ## Check that it works
 
 1. Open `https://www.ikf.co.in/dpdp-check`, run a check, and fill in the report form.
