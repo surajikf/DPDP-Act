@@ -1,6 +1,7 @@
-// The compact Chrome used on Vercel ships as compressed files that Next.js cannot detect on
-// its own, so they are listed here to be included with the functions that open a browser.
-const chromiumFiles = ['./node_modules/@sparticuz/chromium/bin/**'];
+// Files Next.js cannot detect on its own, included with the functions that open a browser:
+// the compact Chrome used on Vercel (compressed files), and Playwright, which reads files
+// such as browsers.json by path when it starts.
+const chromiumFiles = ['./node_modules/@sparticuz/chromium/**', './node_modules/playwright-core/**'];
 
 export default {
   serverExternalPackages: ['playwright-core', '@sparticuz/chromium', '@libsql/client', 'postgres'],
