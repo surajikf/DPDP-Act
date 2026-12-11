@@ -649,7 +649,7 @@ function ContactModal({ open, onClose, company, email, phone, summary, report })
   );
 }
 
-export default function Checker({ company, email, phone, emails = false }) {
+export default function Checker({ company, email, phone, emails = false, site = '' }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [step, setStep] = useState('');
@@ -666,11 +666,15 @@ export default function Checker({ company, email, phone, emails = false }) {
   const urlInput = useRef(null);
   const unlockForm = useRef(null);
 
-  // A link like /?url=example.in (from the recheck email) fills in the address.
+  // A shared link (/dpdp-check?site=example.in, or /?url=… from the recheck email) arrives
+  // with the address filled in. The visitor still ticks the box and starts the check.
   useEffect(() => {
-    const url = new URLSearchParams(window.location.search).get('url');
-    if (url && urlInput.current && !urlInput.current.value) urlInput.current.value = url.slice(0, 200);
-  }, []);
+    if (!site) return;
+    const form = document.querySelector('form.scan-form');
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (window.innerWidth < 760) form?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' });
+    form?.querySelector('input[name=authorised]')?.focus({ preventScroll: true });
+  }, [site]);
 
   // Opening the pop-up tells the sales team this visitor wants the complete report.
   const openFull = useCallback(() => {
@@ -759,9 +763,9 @@ export default function Checker({ company, email, phone, emails = false }) {
   return (
     <>
       <form onSubmit={check} className="card scan-form">
-        <label>Website address<input ref={urlInput} name="url" placeholder="yourcompany.com" required disabled={busy === 'scan'} /></label>
+        <label>Website address<input ref={urlInput} name="url" placeholder="yourcompany.com" defaultValue={site} required disabled={busy === 'scan'} /></label>
         <label className="tick"><input type="checkbox" name="authorised" required /> I own this website or am allowed to check it.</label>
-        <button disabled={busy === 'scan'}>{busy === 'scan' ? 'Checking…' : 'Check my website free'}</button>
+        <button disabled={busy === 'scan'}>{busy === 'scan' ? 'Checking…' : site ? `Check ${site} free` : 'Check my website free'}</button>
       </form>
 
       {error && !summary && <p className="error" role="alert">{error}</p>}

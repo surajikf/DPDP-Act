@@ -51,6 +51,10 @@ export async function GET(request) {
   · Database: ${databaseKind()}
   · ${process.env.SHEET_WEBHOOK_URL ? `Google Sheet sync on${waiting ? `, ${waiting} rows waiting to send` : ', up to date'}` : 'Google Sheet sync off'}
   · ${!process.env.SHEET_WEBHOOK_URL ? 'Emails off' : failing ? `<b style="color:#b91c1c">${failing} email(s) failing: update the Apps Script and run setup (see google-sheet/SETUP.md)</b>` : 'Emails on'}${process.env.SHEET_WEBHOOK_URL && scheduled ? `, ${scheduled} recheck email(s) scheduled` : ''}</p>
+  <form action="/dpdp-check" method="get" target="_blank" style="margin:0 0 16px">
+    <label>Link for a prospect: <input name="site" placeholder="clientwebsite.com" required maxlength="200" style="padding:4px 6px"></label>
+    <button>Open link</button> <small>Opens /dpdp-check?site=… on this domain, with their site filled in. Copy it from the address bar.</small>
+  </form>
   ${table(['Date', 'Priority', 'Name', 'Email', 'Phone', 'Website', 'Score', 'Biggest gap and opening line', 'Marketing'], leads.map((l) =>
     `<tr>${cells([l.created.slice(0, 10), l.priority, l.name, l.email, l.phone, l.url, `${l.score ?? ''} ${l.grade}`])}
     <td><b>${e(l.gap)}</b><br><small>${e(l.opener)}</small></td><td>${l.marketing ? 'Yes' : 'No'}</td><td>${l.kind === 'review' ? '<small>Check failed</small>' : `<a href="/api/report/${e(l.token)}">Complete PDF</a>`}<br>${remove('lead', l.id)}</td></tr>`))}
