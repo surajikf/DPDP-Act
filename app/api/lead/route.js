@@ -1,5 +1,5 @@
-import { sendAfter } from '../../../lib/after.js';
-import { getScan, saveLead } from '../../../lib/db.js';
+import { later } from '../../../lib/after.js';
+import { getScan, saveLead, warmUp } from '../../../lib/db.js';
 import { mailEnabled, queueLead } from '../../../lib/sheet.js';
 import { freeReport } from '../../../lib/checks.js';
 import { publicMessage, serverError } from '../../../lib/errors.js';
@@ -9,6 +9,13 @@ import { BRAND } from '../../../lib/brand.js';
 import { allow, clientIp, clean, fail, isEmail, readJson } from '../../../lib/http.js';
 
 export const runtime = 'nodejs';
+
+// Called when the visitor opens the form: starts this function and its database connection
+// while they type, so pressing the button does not wait for a cold start.
+export async function GET() {
+  try { await warmUp(); } catch { /* the real request will report it */ }
+  return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+}
 
 export async function POST(request) {
   let body;
@@ -47,9 +54,8 @@ export async function POST(request) {
   try {
     const { token, id, created } = await saveLead({ scanId, name, email, phone, marketing, consentText, result });
     const lead = { id, scanId, created, name, email, phone, marketing, url: result.finalUrl, score: result.score, result };
-    await queueLead(lead);
-    await afterReport(lead);
-    sendAfter();
+    // The visitor sees the plan as soon as the lead is saved; the sheet row and emails follow.
+    later(async () => { await queueLead(lead); await afterReport(lead); });
     return Response.json({ token, emailed: mailEnabled(), ...freeReport(result.findings) });
   } catch (error) {
     return serverError(error, 'We could not save your details just now. Please try again in a minute.');
