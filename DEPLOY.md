@@ -36,6 +36,7 @@ Leave out any local test settings (such as `ALLOW_PRIVATE_HOSTS`).
 5. **Check:** run one website check on the live site, then look for the row in `/admin` and in the Google Sheet.
 
 Notes:
+- `vercel.json` runs the app in Mumbai (`bom1`), so checks see a site the way a visitor in India does (some Indian sites block or show different banners to foreign visitors) and stay close to a Mumbai database. A region set in Vercel's project settings is overridden by this file.
 - `vercel.json` runs `/api/cron` once a day (the most the Hobby plan allows). On Pro you can make it more frequent, e.g. `*/15 * * * *`, so failed emails are retried sooner.
 - A check can take up to about 3 minutes; `app/api/scan/route.js` allows 200 seconds. Vercel's limits depend on your plan; with Fluid Compute (on by default for new projects) this fits.
 - The first check after a quiet period is slower (about 5–10 seconds) while Chrome starts.

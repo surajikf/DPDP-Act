@@ -61,3 +61,19 @@ test('sample site is scanned and scored', async () => {
     delete process.env.ALLOW_PRIVATE_HOSTS;
   }
 });
+
+test('banners in shadow roots and frames are found', async () => {
+  process.env.ALLOW_PRIVATE_HOSTS = '127.0.0.1:4010';
+  const server = await startFixture();
+  try {
+    for (const path of ['/shadow', '/framed']) {
+      const result = await scan(`http://127.0.0.1:4010${path}`);
+      const banner = result.findings.find((f) => f.id === 'consent-banner');
+      assert.equal(banner.status, 'pass', `${path}: ${banner.detail}`);
+    }
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    delete process.env.ALLOW_PRIVATE_HOSTS;
+  }
+});
