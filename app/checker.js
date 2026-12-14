@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { withBase } from '../lib/base.js';
 const LABEL = { pass: 'Pass', fail: 'Fail', review: 'Needs review', na: 'Not applicable', fixed: '✓ Fixed' };
@@ -154,6 +155,38 @@ const FIX_WEEKS = [6, 10];
 const START_BY = new Date(DEADLINE.getTime() - FIX_WEEKS[1] * 7 * 86_400_000);
 const dateText = (d) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
 
+// Pop-up behaviour: move focus in, keep Tab inside, close on Escape, lock page scroll,
+// and hand focus back to whatever opened it.
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
+function useDialog(ref, open, onClose) {
+  // The latest onClose, so a parent re-render does not re-run the effect and move focus.
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (!open) return undefined;
+    const opener = document.activeElement;
+    const items = () => [...(ref.current?.querySelectorAll(FOCUSABLE) || [])].filter((el) => el.getClientRects().length);
+    const onKey = (e) => {
+      if (e.key === 'Escape') { close.current(); return; }
+      if (e.key !== 'Tab') return;
+      const list = items();
+      if (!list.length) { e.preventDefault(); return; }
+      const first = list[0];
+      const last = list[list.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !ref.current.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (document.activeElement === last || !ref.current.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    items()[0]?.focus();
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+      if (opener && document.contains(opener)) opener.focus();
+    };
+  }, [ref, open]);
+}
+
 function GradeChip({ grade, score }) {
   return <span className={`grade-chip grade-${grade}`}><b>{grade}</b>{score}<small>/100</small></span>;
 }
@@ -178,6 +211,18 @@ function SinceLast({ progress, grade, score, children }) {
     : change < 0
       ? `Your score dropped ${-change} point${change === -1 ? '' : 's'}.${rulesChanged ? ' Our checks have become stricter since then, so part of this change comes from us, not your website.' : ' Something on the website has changed.'}`
       : fixedCount || worseCount ? 'Some checks changed, but the score is the same.' : 'No change yet.';
+  // Nothing changed: one quiet line instead of "D 40 → D 40, 0".
+  if (!change && !fixedCount && !worseCount) {
+    return (
+      <div className="since same quiet">
+        <p className="since-quiet">
+          <span className="since-dot" aria-hidden="true" />
+          <span><b>No change since {sinceWhen(previous.checked)}.</b> Still {grade} {score}/100{open > 0 ? `, with ${open} issue${open === 1 ? '' : 's'} open` : ''}{rulesChanged ? '. Our checks became stricter in between' : ''}.</span>
+        </p>
+        {children}
+      </div>
+    );
+  }
   return (
     <div className={`since ${tone}`}>
       <span className="impact-label">Since {sinceWhen(previous.checked)}</span>
@@ -206,10 +251,18 @@ const whenText = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric'
 
 function History({ summary }) {
   const [all, setAll] = useState(false);
+  const [shown, setShown] = useState(false);
   const [open, setOpen] = useState(null); // { id, summary?, error? }
   const list = summary.history || [];
   if (list.length < 2) return null;
   const rows = all ? list : list.slice(0, 4);
+  // Score over time, oldest first, as a thin line.
+  const scores = list.slice(0, 30).map((h) => h.score).reverse();
+  const lo = Math.min(...scores) - 4;
+  const hi = Math.max(...scores) + 4;
+  const point = (v, i) => `${(i / Math.max(1, scores.length - 1)) * 120},${26 - ((v - lo) / Math.max(1, hi - lo)) * 22}`;
+  const best = Math.max(...list.map((h) => h.score));
+  const first = list[list.length - 1];
 
   async function view(id) {
     setOpen({ id });
@@ -224,7 +277,16 @@ function History({ summary }) {
 
   return (
     <div className="history">
-      <span className="impact-label">Check history · {list.length} checks</span>
+      <div className="history-head">
+        <span className="impact-label">Check history · {list.length} checks</span>
+        <svg className="trend" viewBox="-3 0 126 30" width="126" height="30" role="img" aria-label={`Score went from ${first.score} to ${list[0].score}`}>
+          <polyline points={scores.map(point).join(' ')} fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          <circle cx={point(scores[scores.length - 1], scores.length - 1).split(',')[0]} cy={point(scores[scores.length - 1], scores.length - 1).split(',')[1]} r="2.5" fill="currentColor" />
+        </svg>
+        <span className="history-facts">First {first.score} · Best {best} · Now {list[0].score}</span>
+        <button type="button" className="linklike history-toggle" aria-expanded={shown} onClick={() => setShown((v) => !v)}>{shown ? 'Hide list' : 'Show list'}</button>
+      </div>
+      {shown && (<>
       <ol className="history-list">
         {rows.map((h, i) => {
           const before = list[list.indexOf(h) + 1];
@@ -241,6 +303,7 @@ function History({ summary }) {
         })}
       </ol>
       {list.length > rows.length && <button type="button" className="linklike" onClick={() => setAll(true)}>Show all {list.length} checks</button>}
+      </>)}
       {open && <PastCheck state={open} onClose={() => setOpen(null)} />}
     </div>
   );
@@ -248,22 +311,28 @@ function History({ summary }) {
 
 // An earlier check, shown the way it looked then: its score card and its biggest risks.
 function PastCheck({ state, onClose }) {
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', onKey);
-    document.body.style.overflow = 'hidden';
-    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = ''; };
-  }, [onClose]);
+  const dialog = useRef(null);
+  useDialog(dialog, true, onClose);
   const past = state.summary;
-  return (
+  // Rendered on <body>: inside the animated score card a fixed pop-up would scroll with the card.
+  return createPortal(
     <div className="modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal wide" role="dialog" aria-modal="true" aria-label="Earlier check">
-        <button type="button" className="modal-close" onClick={onClose} aria-label="Close">×</button>
+      <div className="modal wide" ref={dialog} role="dialog" aria-modal="true" aria-label="Earlier check">
+        {/* A fixed bar with the date and close button; only the report below it scrolls. */}
+        <div className="modal-bar">
+          <div>
+            <span className="modal-bar-label">Earlier check</span>
+            <strong>{past ? whenText(past.checkedAt || past.history?.find((h) => h.id === past.id)?.created) : 'Loading…'}</strong>
+          </div>
+          <button type="button" className="modal-x" onClick={onClose} aria-label="Close">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <div className="modal-body">
         {!past && !state.error && <p className="muted">Loading that check…</p>}
         {state.error && <p className="error" role="alert">{state.error}</p>}
         {past && (
           <>
-            <p className="eyebrow-dark">Earlier check · {whenText(past.checkedAt || past.history?.find((h) => h.id === past.id)?.created)}</p>
             <Summary summary={past} past />
             {past.gaps.length > 0 && (
               <>
@@ -273,18 +342,22 @@ function PastCheck({ state, onClose }) {
             )}
           </>
         )}
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
 // Plain observations from the scan, each marked good, bad or neutral.
+const SEEN_ORDER = { bad: 0, neutral: 1, good: 2 };
+
 function observations(facts) {
   const list = [];
   const trackers = facts.trackers || [];
   if (trackers.length || facts.trackingCookies) {
-    list.push(['bad', `${trackers.length || facts.trackingCookies} tracker${(trackers.length || facts.trackingCookies) === 1 ? '' : 's'} before consent`, trackers.join(', ')]);
-  } else list.push(['good', 'No tracking before consent', '']);
+    list.push(['bad', `${trackers.length || facts.trackingCookies} tracker${(trackers.length || facts.trackingCookies) === 1 ? ' starts' : 's start'} before visitors agree`, trackers.join(', ')]);
+  } else list.push(['good', 'No tracking before visitors agree', '']);
   if (facts.banner) list.push(['good', 'Cookie banner shown', '']);
   else if (facts.consentTools?.length) list.push(['neutral', `${facts.consentTools.join(', ')} installed`, 'We could not see its banner']);
   else list.push([trackers.length ? 'bad' : 'neutral', 'No cookie banner', '']);
@@ -380,12 +453,12 @@ function Progress({ step, found, started, url }) {
       <p className="audit-percent">{percent}% · stage {current + 1} of {STAGES.length}{extra ? ` · ${extra}` : ''}</p>
 
       <div className="audit-grid">
-        <ol className="audit-steps">
+        <ol className="audit-steps" style={{ '--fill': Math.min(current, STAGES.length - 1) / (STAGES.length - 1) }}>
           {STAGES.map((stage, i) => {
             const state = i < current ? 'done' : i === current ? 'active' : 'waiting';
             return (
               <li key={stage.title} className={state}>
-                <span className="audit-icon" aria-hidden="true">{state === 'done' ? '✓' : i + 1}</span>
+                <span className="audit-icon" aria-hidden="true">{state === 'done' ? <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg> : i + 1}</span>
                 <div>
                   <strong>{stage.title}</strong>
                   <span className="audit-detail">{stage.detail}</span>
@@ -397,9 +470,18 @@ function Progress({ step, found, started, url }) {
         </ol>
 
         <div className="audit-feed">
-          <div className="audit-counts">
-            <span className="count-bad"><b>{bad}</b> issue{bad === 1 ? '' : 's'} spotted</span>
-            <span className="count-good"><b>{good}</b> good sign{good === 1 ? '' : 's'}</span>
+          <div className="feed-top">
+            <span className="feed-title"><span className="live-dot" aria-hidden="true" />Live findings</span>
+            <span className="feed-now">Now: {STAGES[current].law}</span>
+          </div>
+          {/* Running totals, with a thin bar showing the share of issues to good signs. */}
+          <div className="feed-tally">
+            <div className="tally-num bad"><b>{bad}</b><span>issue{bad === 1 ? '' : 's'} spotted</span></div>
+            <div className="tally-num good"><b>{good}</b><span>good sign{good === 1 ? '' : 's'}</span></div>
+            <div className="tally-split" aria-hidden="true">
+              <span className="bad" style={{ flexGrow: bad }} />
+              <span className="good" style={{ flexGrow: good }} />
+            </div>
           </div>
           {found.length === 0
             ? <p className="audit-waiting">Findings appear here as we spot them…</p>
@@ -412,6 +494,7 @@ function Progress({ step, found, started, url }) {
                 ))}
               </ul>
             )}
+          <p className="feed-line" aria-hidden="true"><span>›</span> {(extra || STAGES[current].detail).toLowerCase()}<i className="caret" /></p>
         </div>
       </div>
 
@@ -470,43 +553,54 @@ function Summary({ summary, past = false }) {
         })}
       </ul>
 
-      {facts && (
-        <>
-          <h3 className="result-h">What we saw</h3>
-          <ul className="observed">
-            {observations(facts).map(([state, text, note]) => (
-              <li key={text} className={state}><span className="dot" aria-hidden="true">{state === 'good' ? '✓' : state === 'bad' ? '✕' : '•'}</span>{text}{note && state === 'bad' && /,/.test(note) && <small>{note}</small>}</li>
-            ))}
-          </ul>
-        </>
-      )}
-
-      <div className="stakes">
-        {uplift > 0 && (
-          <div className="stake up">
-            <span className="stake-label">Quick wins</span>
-            <div className="uplift-row">
-              <GradeChip grade={summary.grade} score={summary.score} />
-              <span className="arrow" aria-hidden="true">→</span>
-              <GradeChip grade={projection.grade} score={projection.score} />
+      {/* What we saw and what it means, side by side: the facts, then the stakes. */}
+      <div className="insight">
+        {facts && (
+          <div className="insight-seen">
+            <h3 className="result-h">What we saw on {host}</h3>
+            <ul className="seen-list">
+              {observations(facts).sort((a, b) => SEEN_ORDER[a[0]] - SEEN_ORDER[b[0]]).map(([state, text, note]) => (
+                <li key={text} className={state}>
+                  <span className="dot" aria-hidden="true">{state === 'good' ? '✓' : state === 'bad' ? '✕' : 'i'}</span>
+                  <span>{text}{note && <small>{note}</small>}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="insight-impact">
+          <span className="impact-kicker">What it means for you</span>
+          {uplift > 0 ? (
+            <div className="impact-hero">
+              <p className="impact-line">Fix <b>{projection.quickWins} easy thing{projection.quickWins === 1 ? '' : 's'}</b> and jump <b>+{uplift} points</b></p>
+              <div className="uplift-row">
+                <GradeChip grade={summary.grade} score={summary.score} />
+                <span className="arrow" aria-hidden="true">→</span>
+                <GradeChip grade={projection.grade} score={projection.score} />
+              </div>
+              <div className="jump-bar" aria-hidden="true">
+                <span className="jump-next" style={{ width: shown ? `${projection.score}%` : '0%' }} />
+                <span className="jump-now" style={{ width: shown ? `${summary.score}%` : '0%' }} />
+              </div>
             </div>
-            <p>+{uplift} points from {projection.quickWins} easy fix{projection.quickWins === 1 ? '' : 'es'}</p>
+          ) : (
+            <p className="impact-line">{counts.fail + counts.review ? 'The remaining fixes need some work, and our team can plan them with you.' : 'Your website looks in good shape on everything we can check from outside.'}</p>
+          )}
+          <div className="impact-stats">
+            {summary.exposure && (
+              <div className="impact-stat">
+                <strong>{bandAmount.replace(/^Up to /, '')}</strong>
+                <span>Highest fine for these issues</span>
+              </div>
+            )}
+            {counts.fail + counts.review > 0 && (
+              <div className="impact-stat">
+                <strong>{days} days</strong>
+                <span>Left until 13 May 2027 · {late ? 'start now' : `start by ${START_BY.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`}</span>
+              </div>
+            )}
           </div>
-        )}
-        {summary.exposure && (
-          <div className="stake fine">
-            <span className="stake-label">Penalty risk</span>
-            <strong>{bandAmount.replace(/^Up to /, '')}</strong>
-            <p>Maximum fine under the Act</p>
-          </div>
-        )}
-        {counts.fail + counts.review > 0 && (
-          <div className="stake time">
-            <span className="stake-label">Time left</span>
-            <strong>{days} days</strong>
-            <p>Until 13 May 2027 · {late ? 'start now' : `start by ${START_BY.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`}</p>
-          </div>
-        )}
+        </div>
       </div>
 
       {summary.coverage && summary.coverage !== 'Full' && (
@@ -733,14 +827,8 @@ function ReviewForm({ url, reason, seen, company, phone }) {
 }
 
 function ContactModal({ open, onClose, company, email, phone, summary, report }) {
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', onKey);
-    document.body.style.overflow = 'hidden';
-    document.querySelector('.modal button')?.focus();
-    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = ''; };
-  }, [open, onClose]);
+  const dialog = useRef(null);
+  useDialog(dialog, open, onClose);
   if (!open) return null;
 
   const host = (() => { try { return new URL(summary.url).hostname; } catch { return summary.url; } })();
@@ -755,7 +843,7 @@ function ContactModal({ open, onClose, company, email, phone, summary, report })
 
   return (
     <div className="modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div className="modal" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <button type="button" className="modal-close" onClick={onClose} aria-label="Close">×</button>
         <div className="modal-head">
           <span className="modal-lock"><LockIcon big /></span>
