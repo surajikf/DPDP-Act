@@ -17,7 +17,20 @@ const shadow = `<!doctype html><title>Shadow Shop</title><h1>Shadow Shop</h1><a 
 const framed = `<!doctype html><title>Framed Shop</title><h1>Framed Shop</h1><a href="/privacy-policy">Privacy Policy</a>
 <iframe src="/banner-frame" style="width:600px;height:200px;border:0"></iframe>`;
 const bannerFrame = `<!doctype html><body>${bannerBox}</body>`;
-const PAGES = { '/': home, '/privacy-policy': privacy, '/contact': '<h1>Contact</h1>', '/shadow': shadow, '/framed': framed, '/banner-frame': bannerFrame };
+// Look like consent banners but are not: an enquiry pop-up, a slide-out menu moved off
+// screen, and a form inside a frame. None should count as a cookie banner.
+const enquiry = `<!doctype html><title>Popup Shop</title><h1>Popup Shop</h1>
+<div role="dialog" aria-modal="true" style="width:500px;height:160px">Talk to us. <input name="email" placeholder="Email">
+<label><input type="checkbox"> I consent to be contacted about my enquiry.</label> <button>Submit</button></div>`;
+const menu = `<!doctype html><title>Menu Shop</title><h1>Menu Shop</h1>
+<div role="dialog" style="position:fixed;left:0;top:0;width:300px;height:600px;transform:translateX(-100%)">
+<a href="/">Home</a> <a href="/privacy-policy">Privacy policy</a> <a href="/cookies">Cookie policy</a> <button>Manage account</button></div>`;
+const formFrame = `<!doctype html><title>Form Shop</title><h1>Form Shop</h1>
+<iframe src="/hubspot-form" style="width:600px;height:240px;border:0"></iframe>`;
+const hubspotForm = `<!doctype html><body><form><input name="email" placeholder="Email">
+<div class="legal-consent-container" style="width:500px;height:80px"><label><input type="checkbox"> I consent to receive communications. We use cookies on our forms.</label></div>
+<button>Submit</button></form></body>`;
+const PAGES = { '/popup': enquiry, '/menu': menu, '/form-frame': formFrame, '/hubspot-form': hubspotForm, '/': home, '/privacy-policy': privacy, '/contact': '<h1>Contact</h1>', '/shadow': shadow, '/framed': framed, '/banner-frame': bannerFrame };
 
 export function startFixture(port = 4010) {
   const server = http.createServer((req, res) => {
