@@ -1,6 +1,6 @@
 import { scan } from '../../../lib/scanner.js';
 import { sendAfter } from '../../../lib/after.js';
-import { lastScan, saveScan, siteKey } from '../../../lib/db.js';
+import { getScan, lastScan, saveScan, siteKey } from '../../../lib/db.js';
 import { compare } from '../../../lib/progress.js';
 import { summary } from './summary.js';
 import { queueScan } from '../../../lib/sheet.js';
@@ -12,6 +12,17 @@ export const maxDuration = 200;
 
 const MAX_RUNNING = 2;
 let running = 0;
+
+// The free summary of a saved check, for a page whose progress stream dropped after
+// the 'saved' event. The id is a long random value only that browser was sent.
+export async function GET(request) {
+  const id = request.nextUrl.searchParams.get('id') || '';
+  if (!/^[\w-]{20,64}$/.test(id)) return fail('Invalid request');
+  let result;
+  try { result = await getScan(id); } catch { return fail('We could not load your check just now. Please try again in a minute.', 503); }
+  if (!result) return fail('That check was not found. Please run it again.', 404);
+  return Response.json({ summary: await summary(id, result) }, { headers: { 'Cache-Control': 'no-store' } });
+}
 
 export async function POST(request) {
   let body;
@@ -43,9 +54,13 @@ export async function POST(request) {
         const previous = finalSite === siteKey(body.url) ? earlier : await lastScan(finalSite).catch(() => null);
         const progress = compare(previous, result);
         const id = await saveScan(result);
+        // Tell the browser where the saved result is straight away. If the connection
+        // drops from here on (a proxy timeout, the host stopping the function), the page
+        // fetches the result with GET instead of showing an error.
+        send({ type: 'saved', id });
+        send({ type: 'done', summary: await summary(id, result, progress) });
         await queueScan(result, id);
         sendAfter();
-        send({ type: 'done', summary: await summary(id, result, progress) });
       } catch (error) {
         // Offer a manual review whenever the site itself could not be checked. Typing
         // mistakes in the address (not a website, wrong port…) just get the message.

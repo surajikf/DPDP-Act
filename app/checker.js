@@ -49,11 +49,13 @@ async function streamScan(body, onEvent) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let savedId = '';
   for (;;) {
     let chunk;
     try {
       chunk = await reader.read();
     } catch {
+      if (savedId) return savedSummary(savedId);
       throw friendly(typeof navigator !== 'undefined' && navigator.onLine === false
         ? 'Your internet connection dropped during the check. Reconnect and run it again.'
         : 'We lost the connection to our checker part-way through. Please run the check again; it usually works on the second try.');
@@ -73,10 +75,28 @@ async function streamScan(body, onEvent) {
         });
       }
       if (event.type === 'done') return event.summary;
+      if (event.type === 'saved') { savedId = String(event.id || ''); continue; }
       onEvent(event);
     }
-    if (done) throw friendly('The check stopped unexpectedly. Please try again.');
+    if (done) {
+      if (savedId) return savedSummary(savedId);
+      throw friendly('The check stopped unexpectedly. Please try again.');
+    }
   }
+}
+
+// The check finished and was saved, but the connection closed before its result
+// arrived. Fetch the saved result, retrying briefly in case the network is recovering.
+async function savedSummary(id) {
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const response = await fetch(withBase(`/api/scan?id=${encodeURIComponent(id)}`), { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
+      if (response.ok) return (await response.json()).summary;
+      if (response.status < 500) break;
+    } catch { /* try again */ }
+    await new Promise((resolve) => { setTimeout(resolve, 1500 * attempt); });
+  }
+  throw friendly('Your check finished, but we lost the connection before the result arrived. Please run it again; it usually works on the second try.');
 }
 
 const gradeLetter = (score) => (score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 55 ? 'C' : score >= 40 ? 'D' : 'F');
