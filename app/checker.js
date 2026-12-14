@@ -154,25 +154,6 @@ const FIX_WEEKS = [6, 10];
 const START_BY = new Date(DEADLINE.getTime() - FIX_WEEKS[1] * 7 * 86_400_000);
 const dateText = (d) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
 
-// Calm urgency: plain facts about time, no alarms.
-function Timeline({ summary }) {
-  const days = Math.max(0, Math.ceil((DEADLINE - Date.now()) / 86_400_000));
-  const issues = summary.counts.fail + summary.counts.review;
-  if (!issues) return null;
-  const late = Date.now() > START_BY.getTime();
-  return (
-    <div className="timeline">
-      <h3>Your timeline</h3>
-      <div className="timeline-grid">
-        <div><b>{days}</b><span>days until most DPDP duties apply, on 13 May 2027.</span></div>
-        <div><b>{FIX_WEEKS[0]}–{FIX_WEEKS[1]}</b><span>weeks is how long fixing a website like yours usually takes: notice, consent, forms and the internal processes behind them.</span></div>
-        <div><b>{late ? 'Now' : START_BY.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</b><span>{late ? 'is the time to start, to be ready by the deadline.' : `is the latest comfortable start date to fix ${issues} issue${issues === 1 ? '' : 's'} with time to spare.`}</span></div>
-      </div>
-      <p className="timeline-note">We found these from outside, without logging in, so any visitor can see them too.</p>
-    </div>
-  );
-}
-
 function GradeChip({ grade, score }) {
   return <span className={`grade-chip grade-${grade}`}><b>{grade}</b>{score}</span>;
 }
@@ -363,101 +344,92 @@ function Progress({ step, found, started, url }) {
   );
 }
 
+// One glance: grade, three counts, each area as a bar, what we saw, and three facts that matter.
 function Summary({ summary }) {
   const shown = useShown();
-  const { projection, facts } = summary;
+  const { projection, facts, counts } = summary;
   const uplift = projection ? projection.score - summary.score : 0;
-  const [bandAmount, bandReason] = (summary.exposure || '').split(': ');
+  const [bandAmount] = (summary.exposure || '').split(': ');
   const host = (() => { try { return new URL(summary.url).hostname; } catch { return summary.url; } })();
+  const days = Math.max(0, Math.ceil((DEADLINE - Date.now()) / 86_400_000));
+  const late = Date.now() > START_BY.getTime();
 
   return (
     <section className="card result reveal">
       <div className="result-top">
         <Gauge score={summary.score} grade={summary.grade} />
         <div>
-          <p className="muted small">
-            {host} · {summary.checks} checks on {summary.pages} page{summary.pages === 1 ? '' : 's'}{summary.durationSec ? ` in ${summary.durationSec}s` : ''}
-          </p>
-          <h2>{summary.title || GRADE_TEXT[summary.grade]}</h2>
+          <p className="muted small">{host} · {summary.checks} checks{summary.durationSec ? ` in ${summary.durationSec}s` : ''}</p>
+          <h2>{summary.title || GRADE_TEXT[summary.grade]} <span className={`risk-badge risk-${summary.risk.toLowerCase()}`}>{summary.risk} risk</span></h2>
           {summary.verdict && <p className="verdict">{summary.verdict}</p>}
-          <div className="pills">
-            <span className={`pill risk-${summary.risk.toLowerCase()}`}>{summary.risk} risk{summary.riskReason ? ` · ${summary.riskReason}` : ''}</span>
-            <span className="pill">{summary.counts.fail} failed · {summary.counts.review} to review · {summary.counts.pass} passed</span>
-            {summary.coverage && <span className="pill" title="How much of the site we could load and check">Coverage: {summary.coverage}</span>}
+          <div className="tally">
+            <div className="tally-item bad"><b>{counts.fail}</b><span>Problems</span></div>
+            <div className="tally-item warn"><b>{counts.review}</b><span>To check</span></div>
+            <div className="tally-item good"><b>{counts.pass}</b><span>OK</span></div>
           </div>
-          {summary.percentile !== null && summary.percentile !== undefined && (
-            <p className="small">Better than {summary.percentile}% of websites we have checked.</p>
-          )}
         </div>
       </div>
 
       {summary.progress && <SinceLast progress={summary.progress} grade={summary.grade} score={summary.score} />}
 
-      <ScoreDetail summary={summary} shown={shown} facts={facts} />
-
-      {(uplift > 0 || summary.exposure) && (
-        <div className="impact">
-          {uplift > 0 && (
-            <div className="impact-box uplift">
-              <span className="impact-label">Quick-win potential</span>
-              <div className="uplift-row">
-                <GradeChip grade={summary.grade} score={summary.score} />
-                <span className="arrow" aria-hidden="true">→</span>
-                <GradeChip grade={projection.grade} score={projection.score} />
-              </div>
-              <p>Fixing {projection.quickWins} quick win{projection.quickWins === 1 ? '' : 's'} could add {uplift} points{projection.grade !== summary.grade ? ` and lift you to grade ${projection.grade}` : ''}.</p>
-            </div>
-          )}
-          {summary.exposure && (
-            <div className="impact-box band">
-              <span className="impact-label">Highest penalty band</span>
-              <strong>{bandAmount}</strong>
-              <p>For {bandReason}. This is the legal maximum, not an estimate of a fine.</p>
-            </div>
-          )}
-        </div>
-      )}
-
-      <Timeline summary={summary} />
-
-    </section>
-  );
-}
-
-// The detail behind the score, inside the score card: each area's score, then what we saw.
-function ScoreDetail({ summary, shown, facts }) {
-  return (
-    <div className="details">
-      <h3>How you score in each area</h3>
-      <div className="area-grid">
-        {summary.areas.map((area, i) => (
-          <div className={`area ${area.label === 'Strong' ? 'strong' : area.label === 'Needs work' ? 'work' : 'risk'}`} key={area.name} style={{ '--delay': `${i * 90}ms` }}>
-            <div className="area-head"><span>{area.name}</span><b>{area.score}</b></div>
-            <div className="bar-track"><div className={`bar-fill grade-${gradeLetter(area.score)}`} style={{ width: shown ? `${Math.max(3, area.score)}%` : '0%' }} /></div>
-            <div className="area-foot">
+      <h3 className="result-h">Your score by area</h3>
+      <ul className="area-bars">
+        {summary.areas.map((area, i) => {
+          const tone = area.label === 'Strong' ? 'good' : area.label === 'Needs work' ? 'warn' : 'bad';
+          return (
+            <li key={area.name} className={tone} style={{ '--delay': `${i * 90}ms` }}>
+              <span className="area-name">{area.name}</span>
+              <span className="bar-track"><span className={`bar-fill grade-${gradeLetter(area.score)}`} style={{ width: shown ? `${Math.max(3, area.score)}%` : '0%' }} /></span>
+              <b className="area-score">{area.score}</b>
               <span className="area-label">{area.label}</span>
-              {area.total !== undefined && <span>{area.passed} of {area.total} checks passed</span>}
-            </div>
-            {area.issue && area.score < 85 && <p className="area-issue">{area.issue}</p>}
-          </div>
-        ))}
-      </div>
+            </li>
+          );
+        })}
+      </ul>
 
       {facts && (
         <>
-          <h3>What we saw on your site</h3>
+          <h3 className="result-h">What we saw</h3>
           <ul className="observed">
             {observations(facts).map(([state, text, note]) => (
-              <li key={text} className={state}><span className="dot" aria-hidden="true">{state === 'good' ? '✓' : state === 'bad' ? '✕' : '•'}</span>{text}{note && <small>{note}</small>}</li>
+              <li key={text} className={state}><span className="dot" aria-hidden="true">{state === 'good' ? '✓' : state === 'bad' ? '✕' : '•'}</span>{text}{note && state === 'bad' && /,/.test(note) && <small>{note}</small>}</li>
             ))}
           </ul>
         </>
       )}
 
+      <div className="stakes">
+        {uplift > 0 && (
+          <div className="stake up">
+            <span className="stake-label">Quick wins</span>
+            <div className="uplift-row">
+              <GradeChip grade={summary.grade} score={summary.score} />
+              <span className="arrow" aria-hidden="true">→</span>
+              <GradeChip grade={projection.grade} score={projection.score} />
+            </div>
+            <p>+{uplift} points from {projection.quickWins} easy fix{projection.quickWins === 1 ? '' : 'es'}</p>
+          </div>
+        )}
+        {summary.exposure && (
+          <div className="stake fine">
+            <span className="stake-label">Penalty risk</span>
+            <strong>{bandAmount.replace(/^Up to /, '')}</strong>
+            <p>Maximum fine under the Act</p>
+          </div>
+        )}
+        {counts.fail + counts.review > 0 && (
+          <div className="stake time">
+            <span className="stake-label">Time left</span>
+            <strong>{days} days</strong>
+            <p>Until 13 May 2027 · {late ? 'start now' : `start by ${START_BY.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`}</p>
+          </div>
+        )}
+      </div>
+
       {summary.coverage && summary.coverage !== 'Full' && (
-        <p className="note small">Some pages loaded too slowly to check fully, so those items are marked &ldquo;Needs review&rdquo;. Checking again later may change the score.</p>
+        <p className="note small">Some pages loaded too slowly to check fully, so a few items are marked &ldquo;To check&rdquo;.</p>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -825,6 +797,7 @@ export default function Checker({ company, email, phone, emails = false, site = 
   // Opening the lock brings the form into view, ready to type in.
   const openGate = useCallback(() => {
     setGate(true);
+    fetch(withBase('/api/lead'), { cache: 'no-store' }).catch(() => {}); // warm up the server while they type
     setTimeout(() => {
       const form = document.querySelector('form.unlock');
       if (!form) return;
