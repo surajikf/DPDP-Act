@@ -443,3 +443,20 @@ main > h1:first-child { margin-top: 36px; }
 .faq details[open] summary { color: var(--brand-dark, #17008a); }
 .faq details p { margin: 0 0 14px; line-height: 1.6; color: #3d3a52; }
 .law .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+
+/* Teaser before the form: blurred placeholder rows behind the lock. */
+.teaser .vault { margin-top: 0; border-radius: 0 0 14px 14px; }
+.teaser-rows { user-select: none; pointer-events: none; }
+.teaser .vault-cover { justify-content: flex-end; padding-bottom: 28px;
+  background: linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,.55) 22%, rgba(245,244,251,.94) 48%, rgba(245,244,251,.98) 100%); }
+.talk { margin-top: 20px; padding-top: 16px; border-top: 1px solid #e3e0f2; }
+.talk p { margin: 0 0 10px; font-weight: 600; color: var(--night); }
+.talk-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.talk-actions .button { text-decoration: none; }
+@media (max-width: 600px) { .talk-actions .button { width: 100%; text-align: center; } }
+
+/* The score detail sits inside the score card, between "since last check" and the impact boxes. */
+.result .details { margin-top: 22px; padding-top: 18px; border-top: 1px solid #eceaf6; }
+.result .details h3 { margin-top: 0; }
+.result .details h3 + .observed, .result .details .area-grid + h3 { margin-top: 18px; }
+.result .details + .impact { margin-top: 22px; }

@@ -393,6 +393,8 @@ function Summary({ summary }) {
 
       {summary.progress && <SinceLast progress={summary.progress} grade={summary.grade} score={summary.score} />}
 
+      <ScoreDetail summary={summary} shown={shown} facts={facts} />
+
       {(uplift > 0 || summary.exposure) && (
         <div className="impact">
           {uplift > 0 && (
@@ -422,13 +424,10 @@ function Summary({ summary }) {
   );
 }
 
-// The detail behind the score: open to everyone, shown after the main next step.
-function Details({ summary }) {
-  const shown = useShown();
-  const { facts } = summary;
+// The detail behind the score, inside the score card: each area's score, then what we saw.
+function ScoreDetail({ summary, shown, facts }) {
   return (
-    <section className="card details">
-      <h2>The detail behind your score</h2>
+    <div className="details">
       <h3>How you score in each area</h3>
       <div className="area-grid">
         {summary.areas.map((area, i) => (
@@ -458,7 +457,7 @@ function Details({ summary }) {
       {summary.coverage && summary.coverage !== 'Full' && (
         <p className="note small">Some pages loaded too slowly to check fully, so those items are marked &ldquo;Needs review&rdquo;. Checking again later may change the score.</p>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -470,6 +469,51 @@ function LockIcon({ big }) {
       <rect x="4" y="10" width="16" height="11" rx="2.5" fill="currentColor" />
       <circle cx="12" cy="15.5" r="1.7" fill="#fff" />
     </svg>
+  );
+}
+
+// Before the visitor leaves their details: the biggest risks in full, the rest blurred behind
+// a lock. Opening the lock shows the form and our phone and email.
+const TEASER_ROWS = [
+  ['Consent can be withdrawn as easily as given', 'fail', 'We could not find a simple way for visitors to withdraw consent on the site.'],
+  ['Names a Grievance Officer with contact details', 'fail', 'No grievance contact was found in the privacy notice or footer pages.'],
+  ['Tells people how to complain to the Data Protection Board', 'review', 'The notice does not explain how a complaint can be raised with the Board.'],
+  ['States how long personal data is kept', 'fail', 'We found no retention period for enquiry or contact form data on the site.'],
+  ['Lists the purposes data is collected for', 'review', 'Purposes are described only in general terms on the pages we checked.'],
+];
+
+function Teaser({ summary, onOpen }) {
+  const { gaps, hidden } = summary;
+  const rows = Math.min(5, Math.max(3, hidden));
+  return (
+    <section className="card teaser">
+      <h2>{gaps.length === 0 ? 'Your fix plan' : gaps.length === 1 ? 'Your biggest risk' : `Your ${gaps.length} biggest risks`}</h2>
+      {gaps.length > 0 && <ul className="findings">{gaps.map((gap) => <Finding key={gap.title} item={gap} />)}</ul>}
+      <div className="vault">
+        {/* Placeholder text only: the real findings are never sent before the form. */}
+        <ul className="findings teaser-rows" aria-hidden="true">
+          {TEASER_ROWS.slice(0, rows).map((row, i) => (
+            <li key={row[0]} className={`finding ${row[1]}`} style={{ filter: `blur(${4.5 + i}px)` }}>
+              <div className="finding-head">
+                <span className={`tag ${row[1]}`}>{LABEL[row[1]]}</span>
+                <strong>{row[0]}</strong>
+                {row[1] === 'fail' && <span className="penalty-badge">Up to ₹50 crore</span>}
+              </div>
+              <p>{row[2]}</p>
+              <p className="meta">Section 6 · Up to ₹50 crore: breaching other provisions of the Act</p>
+            </li>
+          ))}
+        </ul>
+        <div className="vault-cover">
+          <span className="vault-lock" aria-hidden="true"><LockIcon big /></span>
+          <p className="vault-title">
+            {hidden > 0 ? <>{hidden} more issue{hidden === 1 ? '' : 's'} and your fix plan</> : 'Your step-by-step fix plan'}
+          </p>
+          <p className="vault-sub">See what to fix first, step by step, in the order we would do it. Free, with no obligation.</p>
+          <button type="button" onClick={onOpen}>Unlock my free fix plan</button>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -679,7 +723,7 @@ export default function Checker({ company, email, phone, emails = false, site = 
   const [target, setTarget] = useState('');
   const [summary, setSummary] = useState(null);
   const [report, setReport] = useState(null);
-  const [issuesOnly, setIssuesOnly] = useState(true);
+  const [gate, setGate] = useState(false); // the visitor opened the lock
   const [modal, setModal] = useState(false);
   const [review, setReview] = useState(null); // { url, reason, seen, when } when a check failed
   const [codeFor, setCodeFor] = useState(''); // email a one-time code was sent to
@@ -732,7 +776,7 @@ export default function Checker({ company, email, phone, emails = false, site = 
   async function check(event) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    setBusy('scan'); setError(''); setReview(null); setCodeFor(''); setSummary(null); setReport(null); setFound([]); setStep(STEPS[0]); setStarted(Date.now()); setTarget(String(form.get('url') || ''));
+    setBusy('scan'); setError(''); setReview(null); setGate(false); setCodeFor(''); setSummary(null); setReport(null); setFound([]); setStep(STEPS[0]); setStarted(Date.now()); setTarget(String(form.get('url') || ''));
     try {
       setSummary(await streamScan(
         { url: form.get('url'), authorised: form.get('authorised') === 'on' },
@@ -778,8 +822,17 @@ export default function Checker({ company, email, phone, emails = false, site = 
     setBusy('');
   }
 
-  const areas = report ? [...new Set(report.findings.map((f) => f.area))] : [];
-  const shown = (f) => !issuesOnly || f.status === 'fail' || f.status === 'review';
+  // Opening the lock brings the form into view, ready to type in.
+  const openGate = useCallback(() => {
+    setGate(true);
+    setTimeout(() => {
+      const form = document.querySelector('form.unlock');
+      if (!form) return;
+      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      form.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+      form.querySelector('input[name=name]')?.focus({ preventScroll: true });
+    }, 60);
+  }, []);
 
   return (
     <>
@@ -796,20 +849,14 @@ export default function Checker({ company, email, phone, emails = false, site = 
 
       {summary && <Summary summary={summary} />}
 
-      {summary && !report && summary.gaps.length > 0 && (
-        <section className="card">
-          <h2>Your {summary.gaps.length === 1 ? 'biggest risk' : `${summary.gaps.length} biggest risks`}</h2>
-          <ul className="findings">{summary.gaps.map((gap) => <Finding key={gap.title} item={gap} />)}</ul>
-          {summary.hidden > 0 && <p className="more-issues">We found {summary.hidden} more issue{summary.hidden === 1 ? '' : 's'}. See them all, with your fix plan, below.</p>}
-        </section>
-      )}
+      {summary && !report && <Teaser summary={summary} onOpen={openGate} />}
 
-      {summary && !report && (
+      {summary && !report && gate && (
         <form ref={unlockForm} onSubmit={unlock} className="card unlock">
           <h2>Get your free fix plan</h2>
           <ul className="gets">
-            <li>Every issue we found{summary.counts.fail + summary.counts.review ? ` (${summary.counts.fail + summary.counts.review})` : ''}, explained in plain words</li>
             <li>Your top 5 fixes, step by step, in the order we would do them</li>
+            <li>What each fix means for you under the DPDP Act</li>
             {emails && <li>A copy of your summary by email</li>}
           </ul>
           {error && <p className="error" role="alert">{error}</p>}
@@ -830,33 +877,22 @@ export default function Checker({ company, email, phone, emails = false, site = 
             </div>
           )}
           <button disabled={busy === 'lead'}>{busy === 'lead' ? 'Preparing…' : codeFor ? 'Confirm and show my plan' : 'Show my fix plan'}</button>
+          <div className="talk">
+            <p>Prefer to talk to our DPDP team now?</p>
+            <div className="talk-actions">
+              <a className="button" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>Call {phone}</a>
+              <a className="button ghost" href={`mailto:${email}?subject=${encodeURIComponent(`DPDP check for ${summary.url}`)}`}>Email {email}</a>
+            </div>
+          </div>
         </form>
       )}
 
-      {summary && !report && <Details summary={summary} />}
 
       {report && (
         <>
           {report.emailed && <p className="note-ok emailed" role="status">We are emailing a copy of your summary to <b>{report.email}</b>. Check your spam folder if it is not there in a few minutes.</p>}
           <FixPlan report={report} onUnlock={openFull} />
 
-          <section className="card">
-            <div className="progress-head">
-              <h2>Everything we found</h2>
-              <label className="tick toggle"><input type="checkbox" checked={issuesOnly} onChange={(e) => setIssuesOnly(e.target.checked)} /> Issues only</label>
-            </div>
-            {areas.map((area) => {
-              const items = report.findings.filter((f) => f.area === area && shown(f));
-              return items.length > 0 && (
-                <div key={area}>
-                  <h3>{area}</h3>
-                  <ul className="findings">{items.map((f) => <Finding key={f.id} item={f} />)}</ul>
-                </div>
-              );
-            })}
-          </section>
-
-          <Details summary={summary} />
 
           <section className="card cta">
             <h2>Want {company} to handle it?</h2>
