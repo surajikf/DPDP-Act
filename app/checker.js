@@ -210,14 +210,14 @@ function SinceLast({ progress, grade, score, children }) {
     ? `Good progress: ${fixedCount ? `${fixedCount} issue${fixedCount === 1 ? '' : 's'} fixed, ` : ''}score up ${change} point${change === 1 ? '' : 's'}.`
     : change < 0
       ? `Your score dropped ${-change} point${change === -1 ? '' : 's'}.${rulesChanged ? ' Our checks have become stricter since then, so part of this change comes from us, not your website.' : ' Something on the website has changed.'}`
-      : fixedCount || worseCount ? 'Some checks changed, but the score is the same.' : 'No change yet.';
+      : `Some checks changed, but the score is still ${score}/100.`;
   // Nothing changed: one quiet line instead of "D 40 → D 40, 0".
   if (!change && !fixedCount && !worseCount) {
     return (
       <div className="since same quiet">
         <p className="since-quiet">
           <span className="since-dot" aria-hidden="true" />
-          <span><b>No change since {sinceWhen(previous.checked)}.</b> Still {grade} {score}/100{open > 0 ? `, with ${open} issue${open === 1 ? '' : 's'} open` : ''}{rulesChanged ? '. Our checks became stricter in between' : ''}.</span>
+          <span><b>No change since {sinceWhen(previous.checked)}.</b> Still {grade} {score}/100{open > 0 ? `, with ${open} issue${open === 1 ? '' : 's'} open` : ''}.</span>
         </p>
         {children}
       </div>
@@ -226,12 +226,15 @@ function SinceLast({ progress, grade, score, children }) {
   return (
     <div className={`since ${tone}`}>
       <span className="impact-label">Since {sinceWhen(previous.checked)}</span>
-      <div className="uplift-row">
-        <GradeChip grade={previous.grade} score={previous.score} />
-        <span className="arrow" aria-hidden="true">→</span>
-        <GradeChip grade={grade} score={score} />
-        <strong className="delta">{change > 0 ? '+' : ''}{change}</strong>
-      </div>
+      {/* The score move, only when the score actually moved. */}
+      {change !== 0 && (
+        <div className="uplift-row">
+          <GradeChip grade={previous.grade} score={previous.score} />
+          <span className="arrow" aria-hidden="true">→</span>
+          <GradeChip grade={grade} score={score} />
+          <strong className="delta">{change > 0 ? '+' : ''}{change}</strong>
+        </div>
+      )}
       <p>{headline} {open > 0 ? `${open} issue${open === 1 ? '' : 's'} still open.` : 'No open issues left.'}</p>
       {fixed.length > 0 && (
         <ul className="since-list fixed" aria-label="Fixed since then">{fixed.map((t) => <li key={t}>{t}</li>)}{more(fixed, fixedCount)}</ul>
