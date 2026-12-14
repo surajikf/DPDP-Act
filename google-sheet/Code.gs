@@ -147,6 +147,9 @@ function cell(key, row) {
 
 function append(config, row) {
   const sheet = tab(config);
+  // Times in the sheet are shown in Indian Standard Time.
+  const book = sheet.getParent ? sheet.getParent() : null;
+  if (book && book.getSpreadsheetTimeZone && book.getSpreadsheetTimeZone() !== 'Asia/Kolkata') book.setSpreadsheetTimeZone('Asia/Kolkata');
   sheet.appendRow(config.keys.map(function (key) { return cell(key, row); }));
   const last = sheet.getLastRow();
   sheet.getRange(last, 1).setNumberFormat('dd mmm yyyy, hh:mm');

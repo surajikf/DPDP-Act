@@ -153,7 +153,10 @@ const DEADLINE = new Date('2027-05-13T00:00:00+05:30');
 // Typical time to fix a website, and the latest comfortable start date before the deadline.
 const FIX_WEEKS = [6, 10];
 const START_BY = new Date(DEADLINE.getTime() - FIX_WEEKS[1] * 7 * 86_400_000);
-const dateText = (d) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+// Every date and time is shown in Indian Standard Time, whatever the visitor's device is set to.
+const IST = 'Asia/Kolkata';
+const dateText = (d) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: IST });
+const istDay = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: IST }); // YYYY-MM-DD in IST
 
 // Pop-up behaviour: move focus in, keep Tab inside, close on Escape, lock page scroll,
 // and hand focus back to whatever opened it.
@@ -196,9 +199,10 @@ function sinceWhen(iso) {
   if (!Number.isFinite(ms)) return 'your last check';
   const minutes = Math.round(ms / 60_000);
   if (minutes < 60) return `your last check ${minutes <= 1 ? 'a minute' : `${minutes} minutes`} ago`;
-  const days = Math.floor(ms / 86_400_000);
-  if (days < 1) return 'your last check earlier today';
-  return `your last check on ${new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  // Today and yesterday by the Indian calendar, not by 24-hour blocks.
+  if (istDay(iso) === istDay(Date.now())) return 'your last check earlier today';
+  if (istDay(iso) === istDay(Date.now() - 86_400_000)) return `your last check yesterday at ${new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: IST })}`;
+  return `your last check on ${new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: IST })}`;
 }
 
 // A returning site: what changed since its previous check.
@@ -250,7 +254,7 @@ function SinceLast({ progress, grade, score, children }) {
   );
 }
 
-const whenText = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const whenText = (iso) => `${new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: IST })} IST`;
 
 function History({ summary }) {
   const [all, setAll] = useState(false);
@@ -414,6 +418,18 @@ const FACTS = [
 
 const TONE_ICON = { bad: '!', good: '✓', info: 'i' };
 
+// Which of the four stages a scanner message belongs to (-1 if none). Retries stay in their stage.
+function stageOf(step) {
+  if (!step) return -1;
+  const exact = STEPS.indexOf(step);
+  if (exact >= 0) return exact;
+  if (/^opening|did not answer/i.test(step)) return 0;
+  if (/watching what loads|before the visitor agrees/i.test(step)) return 1;
+  if (/privacy policy|contact|request pages|pages were slow/i.test(step)) return 2;
+  if (/scoring|working out/i.test(step)) return 3;
+  return -1;
+}
+
 function Progress({ step, found, started, url }) {
   const [now, setNow] = useState(Date.now());
   const [stepTimes, setStepTimes] = useState({});
@@ -421,7 +437,7 @@ function Progress({ step, found, started, url }) {
     const timer = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(timer);
   }, []);
-  const index = STEPS.indexOf(step);
+  const index = stageOf(step);
   const [current, setCurrent] = useState(0);
   useEffect(() => {
     if (index >= 0 && index !== current) {
@@ -441,7 +457,7 @@ function Progress({ step, found, started, url }) {
   const extra = step && !STEPS.includes(step) ? step : '';
 
   return (
-    <section className="card progress live-audit" aria-live="polite">
+    <section className="card progress live-audit">
       <div className="audit-head">
         <div>
           <span className="live-dot" aria-hidden="true" /> <span className="live-label">Live audit</span>
@@ -489,7 +505,7 @@ function Progress({ step, found, started, url }) {
           {found.length === 0
             ? <p className="audit-waiting">Findings appear here as we spot them…</p>
             : (
-              <ul>
+              <ul aria-live="polite" aria-label="Findings so far">
                 {found.map((f, i) => (
                   <li key={i} className={`tone-${f.tone}`}>
                     <span className="tone-icon" aria-hidden="true">{TONE_ICON[f.tone] || 'i'}</span>{f.text}
@@ -557,7 +573,7 @@ function Summary({ summary, past = false }) {
       </ul>
 
       {/* What we saw and what it means, side by side: the facts, then the stakes. */}
-      <div className="insight">
+      <div className={`insight${facts ? '' : ' solo'}`}>
         {facts && (
           <div className="insight-seen">
             <h3 className="result-h">What we saw on {host}</h3>
@@ -589,7 +605,7 @@ function Summary({ summary, past = false }) {
           ) : (
             <p className="impact-line">{counts.fail + counts.review ? 'The remaining fixes need some work, and our team can plan them with you.' : 'Your website looks in good shape on everything we can check from outside.'}</p>
           )}
-          <div className="impact-stats">
+          {(summary.exposure || counts.fail + counts.review > 0) && <div className="impact-stats">
             {summary.exposure && (
               <div className="impact-stat">
                 <strong>{bandAmount.replace(/^Up to /, '')}</strong>
@@ -599,10 +615,10 @@ function Summary({ summary, past = false }) {
             {counts.fail + counts.review > 0 && (
               <div className="impact-stat">
                 <strong>{days} days</strong>
-                <span>Left until 13 May 2027 · {late ? 'start now' : `start by ${START_BY.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`}</span>
+                <span>Left until 13 May 2027 · {late ? 'start now' : `start by ${START_BY.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: IST })}`}</span>
               </div>
             )}
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -844,7 +860,7 @@ function ContactModal({ open, onClose, company, email, phone, summary, report })
     'An expert review of your privacy notice, consent banner and forms',
   ];
 
-  return (
+  return createPortal(
     <div className="modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <button type="button" className="modal-close" onClick={onClose} aria-label="Close">×</button>
@@ -868,7 +884,8 @@ function ContactModal({ open, onClose, company, email, phone, summary, report })
         </div>
         <p className="muted small modal-foot">Or write to <a href={`mailto:${email}`}>{email}</a></p>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

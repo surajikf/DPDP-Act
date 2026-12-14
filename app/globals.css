@@ -702,3 +702,4 @@ main > h1:first-child { margin-top: 36px; }
 .history-list .grade-chip b { font-size: 14px; }
 .history-list .button.small { padding: 4px 12px; font-size: 13px; }
 @media (max-width: 600px) { .history-toggle { margin-left: 0; } }
+.insight.solo { grid-template-columns: 1fr; }
