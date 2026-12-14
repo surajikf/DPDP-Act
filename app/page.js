@@ -94,7 +94,7 @@ export default async function Home({ searchParams }) {
       <section className="explain faq">
         <h2>Common questions</h2>
         {FAQ.map(([question, answer]) => (
-          <details key={question}>
+          <details key={question} name="faq">
             <summary>{question}</summary>
             <p>{answer}</p>
           </details>

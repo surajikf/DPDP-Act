@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { withBase } from '../lib/base.js';
-const LABEL = { pass: 'Pass', fail: 'Fail', review: 'Needs review', na: 'Not applicable' };
+const LABEL = { pass: 'Pass', fail: 'Fail', review: 'Needs review', na: 'Not applicable', fixed: '✓ Fixed' };
 const STEPS = [
   'Opening your website',
   'Checking if visitors are tracked before they agree',
@@ -170,13 +170,13 @@ function sinceWhen(iso) {
 
 // A returning site: what changed since its previous check.
 function SinceLast({ progress, grade, score, children }) {
-  const { previous, change, fixed, fixedCount, worse, worseCount, open } = progress;
+  const { previous, change, fixed, fixedCount, worse, worseCount, open, rulesChanged } = progress;
   const tone = change > 0 ? 'up' : change < 0 ? 'down' : 'same';
   const more = (list, count) => (count > list.length ? <li className="more">and {count - list.length} more</li> : null);
   const headline = change > 0
     ? `Good progress: ${fixedCount ? `${fixedCount} issue${fixedCount === 1 ? '' : 's'} fixed, ` : ''}score up ${change} point${change === 1 ? '' : 's'}.`
     : change < 0
-      ? `Your score dropped ${-change} point${change === -1 ? '' : 's'}. Something on the site has changed.`
+      ? `Your score dropped ${-change} point${change === -1 ? '' : 's'}.${rulesChanged ? ' Our checks have become stricter since then, so part of this change comes from us, not your website.' : ' Something on the website has changed.'}`
       : fixedCount || worseCount ? 'Some checks changed, but the score is the same.' : 'No change yet.';
   return (
     <div className={`since ${tone}`}>
@@ -191,8 +191,11 @@ function SinceLast({ progress, grade, score, children }) {
       {fixed.length > 0 && (
         <ul className="since-list fixed" aria-label="Fixed since then">{fixed.map((t) => <li key={t}>{t}</li>)}{more(fixed, fixedCount)}</ul>
       )}
-      {worse.length > 0 && (
-        <ul className="since-list worse" aria-label="New problems since then">{worse.map((t) => <li key={t}>{t}</li>)}{more(worse, worseCount)}</ul>
+      {worseCount > 0 && (
+        <ul className="since-list worse" aria-label="New problems since then">
+          {worse.map((t) => <li key={t}>{t}</li>)}
+          {worseCount > worse.length && <li className="more">{worse.length ? `and ${worseCount - worse.length} more` : `${worseCount} new problem${worseCount === 1 ? '' : 's'}`}, listed in your full audit</li>}
+        </ul>
       )}
       {children}
     </div>
@@ -303,12 +306,12 @@ function Finding({ item }) {
         <strong>{item.title}</strong>
         {item.status === 'fail' && item.penalty && <span className="penalty-badge">{item.penalty.split(': ')[0]}</span>}
       </div>
-      <p>{item.detail}</p>
+      <p>{item.status === 'fixed' ? 'This was a problem on an earlier check of this website. It is fixed now. Well done.' : item.detail}</p>
       {item.fix && <p className="fix"><b>What to do:</b> {item.fix}</p>}
       {item.locked && (
         <p className="fix locked-fix"><b>What to do:</b> step by step in your complete report</p>
       )}
-      {item.law && item.status !== 'pass' && item.status !== 'na' && (
+      {item.law && !['pass', 'na', 'fixed'].includes(item.status) && (
         <p className="meta">Law: DPDP Act, {item.law}</p>
       )}
     </li>
@@ -537,9 +540,14 @@ const TEASER_ROWS = [
 function Teaser({ summary, onOpen }) {
   const { gaps, hidden } = summary;
   const rows = Math.min(5, Math.max(3, hidden));
+  const fixed = gaps.filter((g) => g.status === 'fixed').length;
+  const open = gaps.length - fixed;
+  const heading = fixed && !open ? `${fixed === 1 ? 'The issue' : `All ${fixed} issues`} from the earlier check ${fixed === 1 ? 'is' : 'are'} fixed`
+    : open === 0 ? 'Your fix plan' : open === 1 ? 'Your biggest risk' : `Your ${open} biggest risks`;
   return (
     <section className="card teaser">
-      <h2>{gaps.length === 0 ? 'Your fix plan' : gaps.length === 1 ? 'Your biggest risk' : `Your ${gaps.length} biggest risks`}</h2>
+      <h2>{heading}</h2>
+      {fixed > 0 && open > 0 && <p className="fixed-note">✓ {fixed} of the issues found on an earlier check of this website {fixed === 1 ? 'is' : 'are'} now fixed.</p>}
       {gaps.length > 0 && <ul className="findings">{gaps.map((gap) => <Finding key={gap.title} item={gap} />)}</ul>}
       <div className="vault">
         {/* Placeholder text only: the real findings are never sent before the form. */}
@@ -559,9 +567,9 @@ function Teaser({ summary, onOpen }) {
         <div className="vault-cover">
           <span className="vault-lock" aria-hidden="true"><LockIcon big /></span>
           <p className="vault-title">
-            {hidden > 0 ? <>{hidden} more issue{hidden === 1 ? '' : 's'} and your fix plan</> : 'Your step-by-step fix plan'}
+            {hidden > 0 ? (fixed ? <>{hidden} more issue{hidden === 1 ? ' is' : 's are'} still open</> : <>{hidden} more issue{hidden === 1 ? '' : 's'} and your fix plan</>) : 'Your step-by-step fix plan'}
           </p>
-          <p className="vault-sub">See every problem and what to fix first, step by step.</p>
+          <p className="vault-sub">{fixed && hidden > 0 ? 'Good progress. See the rest of the problems and exactly how to fix each one.' : 'See every problem and what to fix first, step by step.'}</p>
           <button type="button" onClick={onOpen}>Unlock Full Audit</button>
         </div>
       </div>

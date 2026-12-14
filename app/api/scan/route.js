@@ -1,7 +1,7 @@
 import { scan } from '../../../lib/scanner.js';
 import { sendAfter } from '../../../lib/after.js';
 import { getScan, lastScan, saveScan, siteKey } from '../../../lib/db.js';
-import { compare } from '../../../lib/progress.js';
+import { compare, shownIds } from '../../../lib/progress.js';
 import { summary } from './summary.js';
 import { queueScan } from '../../../lib/sheet.js';
 import { publicMessage, reasonOf } from '../../../lib/errors.js';
@@ -57,7 +57,8 @@ export async function POST(request) {
         const earlier = await earlierLookup;
         const finalSite = siteKey(result.finalUrl);
         const previous = finalSite === siteKey(body.url) ? earlier : await lastScan(finalSite).catch(() => null);
-        const progress = compare(previous, result);
+        result.shownIds = shownIds(previous, result);
+        const progress = compare(previous, result, result.shownIds);
         const id = await saveScan(result);
         // Tell the browser where the saved result is straight away. If the connection
         // drops from here on (a proxy timeout, the host stopping the function), the page
