@@ -4,16 +4,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { withBase } from '../lib/base.js';
 const LABEL = { pass: 'Pass', fail: 'Fail', review: 'Needs review', na: 'Not applicable' };
 const STEPS = [
-  'Opening the website',
-  'Watching what loads before the visitor agrees to anything',
-  'Reading the privacy policy, contact and request pages',
-  'Scoring against the DPDP Act and Rules',
+  'Opening your website',
+  'Checking if visitors are tracked before they agree',
+  'Reading your privacy policy and contact pages',
+  'Working out your score',
 ];
 const GRADE_TEXT = {
-  A: 'Well prepared. A few details to confirm.',
-  B: 'Good foundations, with some gaps to close.',
-  C: 'Partly ready. Several gaps need work before May 2027.',
-  D: 'Not ready yet. Important gaps put you at risk.',
+  A: 'Well prepared. Just a few small things to check.',
+  B: 'A good start, with a few things to fix.',
+  C: 'Partly ready. Some things need fixing before May 2027.',
+  D: 'Not ready yet. Some important things are missing.',
   F: 'Not ready. Most of the basics are missing.',
 };
 
@@ -155,7 +155,7 @@ const START_BY = new Date(DEADLINE.getTime() - FIX_WEEKS[1] * 7 * 86_400_000);
 const dateText = (d) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
 
 function GradeChip({ grade, score }) {
-  return <span className={`grade-chip grade-${grade}`}><b>{grade}</b>{score}</span>;
+  return <span className={`grade-chip grade-${grade}`}><b>{grade}</b>{score}<small>/100</small></span>;
 }
 
 function sinceWhen(iso) {
@@ -169,7 +169,7 @@ function sinceWhen(iso) {
 }
 
 // A returning site: what changed since its previous check.
-function SinceLast({ progress, grade, score }) {
+function SinceLast({ progress, grade, score, children }) {
   const { previous, change, fixed, fixedCount, worse, worseCount, open } = progress;
   const tone = change > 0 ? 'up' : change < 0 ? 'down' : 'same';
   const more = (list, count) => (count > list.length ? <li className="more">and {count - list.length} more</li> : null);
@@ -194,6 +194,83 @@ function SinceLast({ progress, grade, score }) {
       {worse.length > 0 && (
         <ul className="since-list worse" aria-label="New problems since then">{worse.map((t) => <li key={t}>{t}</li>)}{more(worse, worseCount)}</ul>
       )}
+      {children}
+    </div>
+  );
+}
+
+const whenText = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+function History({ summary }) {
+  const [all, setAll] = useState(false);
+  const [open, setOpen] = useState(null); // { id, summary?, error? }
+  const list = summary.history || [];
+  if (list.length < 2) return null;
+  const rows = all ? list : list.slice(0, 4);
+
+  async function view(id) {
+    setOpen({ id });
+    try {
+      const response = await fetch(withBase(`/api/scan?id=${encodeURIComponent(id)}`), { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
+      if (!response.ok) throw await failure(response);
+      setOpen({ id, summary: (await response.json()).summary });
+    } catch (e) {
+      setOpen({ id, error: messageFor(e) });
+    }
+  }
+
+  return (
+    <div className="history">
+      <span className="impact-label">Check history · {list.length} checks</span>
+      <ol className="history-list">
+        {rows.map((h, i) => {
+          const before = list[list.indexOf(h) + 1];
+          const change = before ? h.score - before.score : null;
+          const current = h.id === summary.id;
+          return (
+            <li key={h.id} className={current ? 'current' : ''} style={{ '--delay': `${i * 60}ms` }}>
+              <span className="history-when">{whenText(h.created)}</span>
+              <GradeChip grade={gradeLetter(h.score)} score={h.score} />
+              <span className={`history-change ${change > 0 ? 'up' : change < 0 ? 'down' : ''}`}>{change === null ? 'First check' : change === 0 ? 'No change' : `${change > 0 ? '+' : ''}${change}`}</span>
+              {current ? <span className="history-now">This check</span> : <button type="button" className="button ghost small" onClick={() => view(h.id)}>View</button>}
+            </li>
+          );
+        })}
+      </ol>
+      {list.length > rows.length && <button type="button" className="linklike" onClick={() => setAll(true)}>Show all {list.length} checks</button>}
+      {open && <PastCheck state={open} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+// An earlier check, shown the way it looked then: its score card and its biggest risks.
+function PastCheck({ state, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = ''; };
+  }, [onClose]);
+  const past = state.summary;
+  return (
+    <div className="modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal wide" role="dialog" aria-modal="true" aria-label="Earlier check">
+        <button type="button" className="modal-close" onClick={onClose} aria-label="Close">×</button>
+        {!past && !state.error && <p className="muted">Loading that check…</p>}
+        {state.error && <p className="error" role="alert">{state.error}</p>}
+        {past && (
+          <>
+            <p className="eyebrow-dark">Earlier check · {whenText(past.checkedAt || past.history?.find((h) => h.id === past.id)?.created)}</p>
+            <Summary summary={past} past />
+            {past.gaps.length > 0 && (
+              <>
+                <h3 className="result-h">Biggest risks then</h3>
+                <ul className="findings">{past.gaps.map((gap) => <Finding key={gap.title} item={gap} />)}</ul>
+              </>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -232,7 +309,7 @@ function Finding({ item }) {
         <p className="fix locked-fix"><b>What to do:</b> step by step in your complete report</p>
       )}
       {item.law && item.status !== 'pass' && item.status !== 'na' && (
-        <p className="meta">{item.law}{item.penalty ? ` · ${item.penalty}` : ''}</p>
+        <p className="meta">Law: DPDP Act, {item.law}</p>
       )}
     </li>
   );
@@ -240,20 +317,20 @@ function Finding({ item }) {
 
 // What each stage looks at, and the part of the law it tests.
 const STAGES = [
-  { title: 'Opening the website', detail: 'Loading the home page like a first-time visitor', law: 'Section 5 · Notice' },
-  { title: 'Watching what loads before the visitor agrees to anything', detail: 'Trackers, cookies and pixels that fire before consent', law: 'Section 6 · Consent' },
-  { title: 'Reading the privacy policy, contact and request pages', detail: 'Notice content, grievance contact and rights routes', law: 'Sections 11–13 · Rights' },
-  { title: 'Scoring against the DPDP Act and Rules', detail: 'Weighing every finding by severity and penalty band', law: 'Schedule · Penalties' },
+  { title: 'Opening your website', detail: 'Visiting your home page like a new visitor', law: 'Privacy notice' },
+  { title: 'Checking if visitors are tracked before they agree', detail: 'Looking for cookies and tracking tools that start too early', law: 'Asking permission' },
+  { title: 'Reading your privacy policy and contact pages', detail: 'Who to contact, and how people can see or delete their details', law: 'People’s rights' },
+  { title: 'Working out your score', detail: 'Adding up what we found, the biggest risks first', law: 'Fines' },
 ];
 
 const FACTS = [
-  'Penalties under the DPDP Act go up to ₹250 crore for a single failure to protect personal data.',
-  'Consent must be free, specific, informed and unambiguous. A pre-ticked box is not consent.',
-  'Most DPDP duties apply from 13 May 2027. Fixing a website typically takes 6–10 weeks.',
-  'Every website collecting personal data must say who to contact with a grievance.',
-  'Visitors can ask to see, correct or erase their data, and you must have a way to act on it.',
-  'A personal data breach must be reported to the Data Protection Board and to each affected person.',
-  'Children\'s data needs verifiable parental consent, and no tracking or targeted ads.',
+  'Fines under the DPDP Act can go up to ₹250 crore for not keeping people’s data safe.',
+  'A box that is already ticked does not count as saying yes. People must choose for themselves.',
+  'Most of the rules apply from 13 May 2027. Fixing a website usually takes 6–10 weeks.',
+  'Every website that collects people’s details must say who to contact with a complaint.',
+  'People can ask to see, correct or delete their details, and you must be able to do it.',
+  'If data leaks, you must tell the government and every person affected.',
+  'For children, you need a parent’s OK first, and no tracking or targeted ads.',
 ];
 
 const TONE_ICON = { bad: '!', good: '✓', info: 'i' };
@@ -345,7 +422,7 @@ function Progress({ step, found, started, url }) {
 }
 
 // One glance: grade, three counts, each area as a bar, what we saw, and three facts that matter.
-function Summary({ summary }) {
+function Summary({ summary, past = false }) {
   const shown = useShown();
   const { projection, facts, counts } = summary;
   const uplift = projection ? projection.score - summary.score : 0;
@@ -355,7 +432,7 @@ function Summary({ summary }) {
   const late = Date.now() > START_BY.getTime();
 
   return (
-    <section className="card result reveal">
+    <section className={past ? 'result past' : 'card result reveal'}>
       <div className="result-top">
         <Gauge score={summary.score} grade={summary.grade} />
         <div>
@@ -370,7 +447,10 @@ function Summary({ summary }) {
         </div>
       </div>
 
-      {summary.progress && <SinceLast progress={summary.progress} grade={summary.grade} score={summary.score} />}
+      {!past && summary.progress && (
+        <SinceLast progress={summary.progress} grade={summary.grade} score={summary.score}><History summary={summary} /></SinceLast>
+      )}
+      {!past && !summary.progress && summary.history?.length > 1 && <div className="since same"><History summary={summary} /></div>}
 
       <h3 className="result-h">Your score by area</h3>
       <ul className="area-bars">
@@ -380,7 +460,7 @@ function Summary({ summary }) {
             <li key={area.name} className={tone} style={{ '--delay': `${i * 90}ms` }}>
               <span className="area-name">{area.name}</span>
               <span className="bar-track"><span className={`bar-fill grade-${gradeLetter(area.score)}`} style={{ width: shown ? `${Math.max(3, area.score)}%` : '0%' }} /></span>
-              <b className="area-score">{area.score}</b>
+              <b className="area-score">{area.score}<small>/100</small></b>
               <span className="area-label">{area.label}</span>
             </li>
           );
@@ -472,7 +552,7 @@ function Teaser({ summary, onOpen }) {
                 {row[1] === 'fail' && <span className="penalty-badge">Up to ₹50 crore</span>}
               </div>
               <p>{row[2]}</p>
-              <p className="meta">Section 6 · Up to ₹50 crore: breaching other provisions of the Act</p>
+              <p className="meta">Law: DPDP Act, Section 6</p>
             </li>
           ))}
         </ul>
@@ -481,8 +561,8 @@ function Teaser({ summary, onOpen }) {
           <p className="vault-title">
             {hidden > 0 ? <>{hidden} more issue{hidden === 1 ? '' : 's'} and your fix plan</> : 'Your step-by-step fix plan'}
           </p>
-          <p className="vault-sub">See what to fix first, step by step, in the order we would do it. Free, with no obligation.</p>
-          <button type="button" onClick={onOpen}>Unlock my free fix plan</button>
+          <p className="vault-sub">See every problem and what to fix first, step by step.</p>
+          <button type="button" onClick={onOpen}>Unlock Full Audit</button>
         </div>
       </div>
     </section>
@@ -543,49 +623,31 @@ function FixPlan({ report, onUnlock }) {
   );
 }
 
-// What our checker saw when a site failed: a screenshot if the site showed a page, or a
-// browser-style "can't be reached" panel. Makes clear the problem is the site, not the tool.
-const SEEN = {
-  dns: ['This site can’t be reached', (h) => `The name servers for ${h} are not answering. No browser can find this site right now, so your visitors cannot open it either.`, true],
-  notfound: ['This address doesn’t exist', (h) => `No website is set up at ${h}. Check the spelling, or the domain may have expired.`, true],
-  unreachable: ['This site can’t be reached', (h) => `${h} exists, but it refused or dropped the connection when we tried to open it.`, true],
-  timeout: ['This site isn’t responding', (h) => `We waited for ${h} twice, but it did not load. It may be down, very slow, or blocking automated visits.`, false],
-  http: ['The site returned an error', (h, status) => `${h} answered with error ${status}${status === 404 || status === 410 ? ' (page not found). The address may be mistyped, or the page was removed.' : status >= 500 ? ' (server error). The site itself is having a problem.' : ' (access denied). Many sites block automated checks like ours, even when they work for people.'}`, false],
-  empty: ['The page was blank', (h) => `${h} opened, but showed no readable text. It may still be loading, or need a login.`, false],
-};
-
-function SitePreview({ url, seen, when }) {
-  const host = (() => { try { return new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname; } catch { return url; } })();
-  const [title, explain, everyone] = SEEN[seen.kind] || SEEN.unreachable;
-  const time = new Date(when).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  return (
-    <figure className="site-preview" aria-label={`What our checker saw at ${host}`}>
-      <div className="browser-bar" aria-hidden="true">
-        <span className="dots"><i /><i /><i /></span>
-        <span className="address">{host}</span>
-        {seen.status > 0 && <span className="shot-badge">Error {seen.status}</span>}
-      </div>
-      {seen.preview ? (
-        <div className="shot">
-          <img src={seen.preview} alt={`Screenshot of ${host} as our checker saw it`} />
-        </div>
-      ) : (
-        <div className="unreachable">
-          <svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><path d="M12 4h16l10 10v30H12z" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" /><path d="M28 4v10h10" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" /><circle cx="20" cy="26" r="1.8" fill="currentColor" /><circle cx="30" cy="26" r="1.8" fill="currentColor" /><path d="M19 35c3-3 9-3 12 0" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" /></svg>
-          <strong>{title}</strong>
-          <span>{host}</span>
-        </div>
-      )}
-      <figcaption>
-        <b>{seen.preview ? title : 'What we found'}:</b> {explain(host, seen.status)}
-        <span className="muted"> Checked at {time}{everyone ? ' · This is not a problem with our checker.' : '.'}{seen.preview ? ' Images are not loaded in this preview.' : ''}</span>
-      </figcaption>
-    </figure>
-  );
+// Why the automatic check stopped, in plain words: [icon, headline, explanation].
+function blockedText(seen, host) {
+  const status = seen?.status || 0;
+  switch (seen?.kind) {
+    case 'http':
+      if (status === 404 || status === 410) return ['search', 'We could not find that page', `Nothing is published at this address on ${host}. Check the spelling. If it is right, our team can still check your website by hand.`];
+      if (status >= 500) return ['alert', `${host} is having a problem right now`, 'The website itself returned an error, so we could not read it. Try again later, or let our team check it by hand.'];
+      return ['shield', `${host} blocked our automatic check`, 'Many websites, especially large ones, use a security shield that stops automatic tools like ours. Your visitors can still open it, and our team can check it by hand instead.'];
+    case 'timeout': return ['clock', `${host} took too long to open`, 'We waited twice, but it did not load. It may be slow, down for a moment, or blocking automatic tools.'];
+    case 'empty': return ['alert', `${host} opened, but the page was blank`, 'It may still be loading, or need a login before anything shows.'];
+    case 'dns': return ['alert', `We could not find ${host} on the internet`, 'The website address is not answering right now, so nobody can open it at the moment. Check the address, or try again in a few minutes.'];
+    case 'notfound': return ['search', `There is no website at ${host}`, 'Check the spelling. The domain may also have expired.'];
+    default: return ['alert', `We could not open ${host}`, 'The website refused or dropped the connection when we tried to open it.'];
+  }
 }
 
+const REVIEW_ICON = {
+  shield: <><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z" /><path d="M9 12l2 2 4-4" /></>,
+  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  search: <><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></>,
+  alert: <><circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5v.5" /></>,
+};
+
 // Shown when the automatic check could not open the site: a manual review instead of a dead end.
-function ReviewForm({ url, reason, company, phone }) {
+function ReviewForm({ url, reason, seen, company, phone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(null);
@@ -621,18 +683,43 @@ function ReviewForm({ url, reason, company, phone }) {
   }
   return (
     <form onSubmit={submit} className="card review">
-      <p className="eyebrow-dark">Do not stop here</p>
-      <h2>Get a free manual review of {host}</h2>
-      <p>Our automatic check could not get through, but our DPDP team can. Leave your details and a specialist will review your website by hand and send you the findings.</p>
+      {(() => {
+        const [icon, headline, explain] = blockedText(seen, host);
+        return (
+          <div className="review-head" role="alert">
+            <span className={`review-icon icon-${icon}`} aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{REVIEW_ICON[icon]}</svg>
+            </span>
+            <div>
+              <h2>{headline}</h2>
+              <p>{explain}</p>
+            </div>
+          </div>
+        );
+      })()}
+      <div className="review-offer">
+        <h3>Get a free check by our DPDP team instead</h3>
+        <ol className="review-steps">
+          <li><b>1</b>Leave your details below</li>
+          <li><b>2</b>A specialist checks {host} by hand</li>
+          <li><b>3</b>You get your findings by email</li>
+        </ol>
+      </div>
+      {seen?.preview && (
+        <details className="review-proof">
+          <summary>See what our checker saw{seen.status ? ` (error ${seen.status})` : ''}</summary>
+          <img src={seen.preview} alt={`Screenshot of ${host} as our checker saw it`} />
+        </details>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="two">
         <label>Name<input name="name" required maxLength={100} autoComplete="name" /></label>
         <label>Work email<input name="email" type="email" required maxLength={200} autoComplete="email" /></label>
       </div>
       <label>Phone (optional, for a faster reply)<input name="phone" type="tel" maxLength={20} autoComplete="tel" /></label>
-      <label className="tick"><input type="checkbox" name="consent" required /> I agree that {company} may use these details to review my website and contact me about it. See our <a href={withBase('/privacy')} target="_blank">Privacy Policy</a>.</label>
+      <label className="tick"><input type="checkbox" name="consent" required /> <span>I agree that {company} may use these details to check my website and contact me about it. See our <a href={withBase('/privacy')} target="_blank">Privacy Policy</a>.</span></label>
       <label className="tick"><input type="checkbox" name="marketing" /> Send me occasional DPDP updates and offers. (optional)</label>
-      <button disabled={busy}>{busy ? 'Sending…' : 'Request my free review'}</button>
+      <button disabled={busy}>{busy ? 'Sending…' : 'Get my free manual check'}</button>
     </form>
   );
 }
@@ -675,7 +762,7 @@ function ContactModal({ open, onClose, company, email, phone, summary, report })
         </div>
         <h3>Your complete report includes</h3>
         <ul className="modal-list">{items.map((t) => <li key={t}>{t}</li>)}</ul>
-        <p className="modal-note">Our DPDP team already has your check results, so there is nothing to fill in. Call or email and we will send the complete report and walk you through it. No obligation.</p>
+        <p className="modal-note">Our DPDP team already has your check results, so there is nothing to fill in. Call or email and we will send the complete report and walk you through it.</p>
         <div className="modal-actions">
           <a className="button" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>Call {phone}</a>
           <a className="button light" href={`mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}>Email us</a>
@@ -812,12 +899,11 @@ export default function Checker({ company, email, phone, emails = false, site = 
       <form onSubmit={check} className="card scan-form">
         <label>Website address<input ref={urlInput} name="url" placeholder="yourcompany.com" defaultValue={site} required disabled={busy === 'scan'} /></label>
         <label className="tick"><input type="checkbox" name="authorised" required /> I own this website or am allowed to check it.</label>
-        <button disabled={busy === 'scan'}>{busy === 'scan' ? 'Checking…' : site ? `Check ${site} free` : 'Check my website free'}</button>
+        <button disabled={busy === 'scan'}>{busy === 'scan' ? 'Checking…' : 'Get DPDP Audit'}</button>
       </form>
 
-      {error && !summary && <p className="error" role="alert">{error}</p>}
-      {review?.seen && !summary && busy !== 'scan' && <SitePreview url={review.url} seen={review.seen} when={review.when} />}
-      {review && !summary && busy !== 'scan' && <ReviewForm key={review.url} url={review.url} reason={review.reason} company={company} phone={phone} />}
+      {error && !summary && !review && <p className="error" role="alert">{error}</p>}
+      {review && !summary && busy !== 'scan' && <ReviewForm key={review.url} url={review.url} reason={review.reason} seen={review.seen} company={company} phone={phone} />}
       {busy === 'scan' && <Progress step={step} found={found} started={started} url={target} />}
 
       {summary && <Summary summary={summary} />}
@@ -826,14 +912,14 @@ export default function Checker({ company, email, phone, emails = false, site = 
 
       {summary && !report && gate && (
         <form ref={unlockForm} onSubmit={unlock} className="card unlock">
-          <h2>Get your free fix plan</h2>
+          <h2>Get Your Complete DPDP Audit</h2>
           <ul className="gets">
             <li>Your top 5 fixes, step by step, in the order we would do them</li>
             <li>What each fix means for you under the DPDP Act</li>
-            {emails && <li>A copy of your summary by email</li>}
+            <li>A virtual consultation with our DPDP team</li>
           </ul>
           {error && <p className="error" role="alert">{error}</p>}
-          <p className="small muted">Free, with no obligation. We use these details to send your plan and to follow up about it. See our <a href={withBase('/privacy')} target="_blank">Privacy Policy</a>.</p>
+          <p className="small muted">We use these details to send your plan and to follow up about it. See our <a href={withBase('/privacy')} target="_blank">Privacy Policy</a>.</p>
           <div className="two">
             <label>Name<input name="name" required maxLength={100} autoComplete="name" /></label>
             <label>Work email<input name="email" type="email" required maxLength={200} autoComplete="email" /></label>
@@ -849,7 +935,7 @@ export default function Checker({ company, email, phone, emails = false, site = 
               <button type="button" className="linklike" disabled={busy === 'lead'} onClick={() => unlock(null, { resend: true })}>Send a new code</button>
             </div>
           )}
-          <button disabled={busy === 'lead'}>{busy === 'lead' ? 'Preparing…' : codeFor ? 'Confirm and show my plan' : 'Show my fix plan'}</button>
+          <button disabled={busy === 'lead'}>{busy === 'lead' ? 'Preparing…' : codeFor ? 'Confirm and submit' : 'Submit'}</button>
           <div className="talk">
             <p>Prefer to talk to our DPDP team now?</p>
             <div className="talk-actions">

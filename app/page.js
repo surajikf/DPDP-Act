@@ -41,12 +41,12 @@ export async function generateMetadata({ searchParams }) {
 }
 
 const CHECKS = [
-  ['Privacy notice', 'Is it written for the DPDP Act, clear, dated and complete?'],
-  ['Consent and cookies', 'Do trackers fire before the visitor says yes?'],
-  ['Forms', 'Do forms explain why, ask fairly and collect only what is needed?'],
-  ['User rights', 'Can people access, correct or erase their data?'],
-  ['Children', 'Is there parental consent where it is needed?'],
-  ['Security', 'HTTPS, security headers and safe cookies.'],
+  ['Privacy policy', 'Does it clearly tell people what you collect and why?'],
+  ['Cookies and tracking', 'Do you ask visitors before tracking them?'],
+  ['Forms', 'Do your forms say why you need the details, and ask only for what you need?'],
+  ['People’s rights', 'Can people ask to see, correct or delete their details?'],
+  ['Children', 'Do you get a parent’s OK before collecting a child’s details?'],
+  ['Security', 'Is your site safe to use (HTTPS and other basic protections)?'],
 ];
 
 export default async function Home({ searchParams }) {
@@ -59,11 +59,11 @@ export default async function Home({ searchParams }) {
         <div className="hero-text">
           <p className="eyebrow">Free DPDP compliance checker</p>
           <h1>Is {site ? <span className="site-name">{site}</span> : 'your website'} ready for <span className="highlight">India&apos;s DPDP Act?</span></h1>
-          <p className="lead">We check your website against the Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025 the way an auditor would, then show your score, your biggest risks and how to fix them. Free, in about two minutes.</p>
+          <p className="lead">India’s new data law sets rules for how websites handle people’s personal details. We check your website against it and show you your score, your biggest problems and how to fix them. Free, and it takes about two minutes.</p>
         </div>
-        <div className="countdown" aria-label={`${days} days until most DPDP duties apply`}>
+        <div className="countdown" aria-label={`${days} days left until the law applies`}>
           <span className="countdown-number">{days}</span>
-          <span>days until most DPDP duties apply on 13 May 2027</span>
+          <span>days left until the law applies, on 13 May 2027</span>
         </div>
       </section>
 
@@ -72,34 +72,34 @@ export default async function Home({ searchParams }) {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(structuredData(home)) }} />
 
       <section className="explain">
-        <h2>What our DPDP compliance check covers</h2>
+        <h2>What we check</h2>
         <div className="grid">
           {CHECKS.map(([title, text]) => (
             <div className="tile" key={title}><strong>{title}</strong><p>{text}</p></div>
           ))}
         </div>
-        <p className="muted">We only look at public pages. We never fill in forms, accept cookies or log in.</p>
+        <p className="muted">We only look at pages anyone can see. We never fill in your forms, accept cookies or log in.</p>
       </section>
 
       <section className="explain law">
-        <h2>The DPDP Act in brief</h2>
+        <h2>The DPDP Act in simple words</h2>
         <div className="grid">
-          <div className="tile"><strong>Who must comply</strong><p>Every organisation that handles the digital personal data of people in India, from a contact form to a full online store, whatever its size, including businesses abroad that serve people in India.</p></div>
-          <div className="tile"><strong>When</strong><p>The DPDP Rules were notified in November 2025. Most duties apply from <b>13 May 2027</b>: {days} days from today.</p></div>
-          <div className="tile"><strong>Penalties</strong><p>Up to ₹{PENALTY.security.crore} crore for weak security safeguards, ₹{PENALTY.children.crore} crore for unreported breaches or children&apos;s data, and ₹{PENALTY.general.crore} crore for other breaches of the Act.</p></div>
-          <div className="tile"><strong>What it asks of your website</strong><p>A clear privacy notice, real consent before tracking, fair forms, a way for people to access, correct and erase their data, and a named contact for complaints.</p></div>
+          <div className="tile"><strong>Who it applies to</strong><p>Any business that collects people’s details online in India, even through a simple contact form. Size does not matter. It also applies to businesses abroad that serve people in India.</p></div>
+          <div className="tile"><strong>When</strong><p>Most of the rules apply from <b>13 May 2027</b>. That is {days} days from today.</p></div>
+          <div className="tile"><strong>Fines</strong><p>Up to ₹{PENALTY.security.crore} crore for not keeping data safe, up to ₹{PENALTY.children.crore} crore for hiding a data leak or misusing children&apos;s data, and up to ₹{PENALTY.general.crore} crore for other mistakes.</p></div>
+          <div className="tile"><strong>What your website needs</strong><p>A clear privacy policy, asking before tracking visitors, honest forms, a way for people to see, correct or delete their details, and a person they can contact with complaints.</p></div>
         </div>
       </section>
 
       <section className="explain faq">
-        <h2>DPDP Act: frequently asked questions</h2>
+        <h2>Common questions</h2>
         {FAQ.map(([question, answer]) => (
           <details key={question}>
             <summary>{question}</summary>
             <p>{answer}</p>
           </details>
         ))}
-        <p className="muted small">This page gives general information, not legal advice.</p>
+        <p className="muted small">This page gives general information. It is not legal advice.</p>
       </section>
     </>
   );
