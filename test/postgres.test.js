@@ -7,8 +7,14 @@ import { PGlite } from '@electric-sql/pglite';
 delete process.env.SHEET_WEBHOOK_URL;
 const db = await import('../lib/db.js');
 const pg = new PGlite();
+// Set to make the next scan save go through but answer as if it had timed out.
+let lateSave = false;
 db.useDriverForTests(db.postgresAdapter(async (text, args) => {
   const result = await pg.query(text, args);
+  if (lateSave && text.startsWith('INSERT INTO scans')) {
+    lateSave = false;
+    throw Object.assign(new Error('Database query took too long'), { slow: true });
+  }
   return { rows: result.rows, count: result.affectedRows ?? result.rows.length };
 }));
 
@@ -77,4 +83,10 @@ test('rate limits, one-time codes and data requests work', async () => {
   await db.deleteRequest(id);
   assert.equal((await db.listRequests()).length, 0);
   await db.purgeOld();
+});
+
+test('a scan save that answers too late but went through is not a failure', async () => {
+  lateSave = true;
+  const scanId = await db.saveScan(result);
+  assert.deepEqual(await db.getScan(scanId), result);
 });
