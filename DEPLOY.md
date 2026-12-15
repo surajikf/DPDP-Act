@@ -17,6 +17,7 @@ Set these in the host (Vercel: Project → Settings → Environment Variables; V
 |---|---|
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Needed to open `/admin`, where the team signs in with Google. In the Google client, add `https://<your address>/api/auth/google` as an authorized redirect URI |
 | `ADMIN_EMAILS` | The owners of `/admin`: email addresses separated by commas. Anyone else who signs in with Google waits until an owner approves them on the **Team** page. The first address in the list gets an email each time someone new asks |
+| `ADMIN_HOST` | Optional. The admin's own address, `dpdp-admin.ikf.co.in` if empty. Add that domain to the same Vercel project, and `https://<that address>/api/auth/google` to the redirect URIs of the Google client |
 | `PUBLIC_URL` | The live address, e.g. `https://dpdp.ikf.co.in` |
 | `BRAND_EMAIL` | `enquiry@ikf.co.in` |
 | `MAIL_WEBHOOK_URL`, `MAIL_SECRET` | For sending emails (see `email-script/SETUP.md`). The older names `SHEET_WEBHOOK_URL` and `SHEET_SECRET` still work |

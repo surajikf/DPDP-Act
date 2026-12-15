@@ -55,7 +55,6 @@ export default function RootLayout({ children }) {
             <p className="footer-links">
               <a href={withBase('/privacy')}>Privacy Policy</a> · <a href={withBase('/data-request')}>Data requests and grievances</a> · <a href={BRAND.website}>ikf.co.in</a>
             </p>
-            <p className="footer-admin"><a href={withBase('/admin')} rel="nofollow">Admin login</a></p>
           </div>
         </footer>
       </body>
