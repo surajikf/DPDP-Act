@@ -34,6 +34,8 @@ globalThis.fetch = async (url, options = {}) => {
   if (fake.down) return Response.json({}, { status: 429 });
   const body = options.body && JSON.parse(options.body);
   if (u.pathname.endsWith('/leads/list')) return Response.json({ items: fake.leads.filter((l) => (body.contacts ? body.contacts.includes(l.email) : l.lt_interest_status === CODE[body.filter])) });
+  if (u.pathname.endsWith('/campaigns/analytics/daily')) return Response.json([{ date: u.searchParams.get('end_date'), sent: 1500, unique_replies: 11 }]);
+  if (u.pathname.endsWith('/campaigns/analytics')) { fake.range = u.searchParams; return Response.json([{ campaign_name: 'IKF · Digital Marketing', emails_sent_count: 1200, reply_count_unique: 9 }]); }
   if (u.pathname.endsWith('/campaigns')) return Response.json({ items: [{ id: 'c1', name: 'IKF · Accept-all (all services)' }, { id: 'c2', name: 'IKF · Digital Marketing' }] });
   if (u.pathname.endsWith('/emails')) return Response.json({ items: fake.mails.filter((m) => (u.searchParams.get('lead') ? m.lead === u.searchParams.get('lead') : m.ue_type === 2)) });
   if (u.pathname.endsWith('/update-interest-status')) { fake.updates.push(body); return Response.json({ message: 'ok' }, { status: 202 }); }
@@ -41,7 +43,8 @@ globalThis.fetch = async (url, options = {}) => {
 };
 
 const db = await import('../lib/db.js');
-const { coldNext, phoneIn, plainText, serviceOf, splitQuote, statusFrom, syncCold } = await import('../lib/cold.js');
+const { countResults, periodOf, trendOf } = await import('../lib/cold-results.js');
+const { coldNext, milestones, phoneIn, plainText, serviceOf, splitQuote, statusFrom, syncCold } = await import('../lib/cold.js');
 const admin = await import('../app/admin/route.js');
 const auth = await import('../app/api/auth/google/route.js');
 async function signIn(email, name) {
@@ -102,9 +105,11 @@ test('positive leads are copied with their reply and phone number', async () => 
   const page = await open('?view=cold');
   assert.match(page, /Ravi Shah/);
   assert.match(page, /Yes, call me &lt;script&gt;/);
-  assert.match(page, /Waiting for our reply/);
+  assert.match(page, /1 person is waiting for our answer/);
+  assert.match(page, /Start here[\s\S]*Ravi Shah[\s\S]*Read and answer/);
   assert.doesNotMatch(page, /gone@no\.test/);
-  assert.ok(page.indexOf('Ravi Shah') < page.indexOf('Mina Shah'));
+  const everyone = await open('?view=cold&show=every');
+  assert.ok(everyone.indexOf('Ravi Shah') < everyone.indexOf('Mina Shah'));
   const l = await db.getCold(RAVI);
   assert.equal(l.phone, '+91 98765 43210');
   assert.equal(l.service, 'Website');
@@ -115,9 +120,9 @@ test('positive leads are copied with their reply and phone number', async () => 
 
 test('the filters and the download follow what was chosen', async () => {
   const names = async (q) => [...(await open(`?view=cold&${q}`)).matchAll(/class="name"[^>]*>([^<]+)/g)].map((m) => m[1]);
-  assert.deepEqual(await names('service=Digital+Marketing'), ['Mina Shah']);
-  assert.deepEqual(await names('show=waiting'), ['Ravi Shah']);
-  assert.deepEqual(await names('owner=-&q=pumps'), ['Ravi Shah']);
+  assert.deepEqual(await names('show=every&service=Digital+Marketing'), ['Mina Shah']);
+  assert.deepEqual(await names('show=todo'), ['Ravi Shah']);
+  assert.deepEqual(await names('owner=-&q=shah+pumps'), ['Ravi Shah']);
   assert.deepEqual(await names('q=nobody'), []);
   const csv = await open('?view=cold&service=Website&format=csv');
   assert.match(csv, /Shah Pumps/);
@@ -173,13 +178,63 @@ test('a change is kept and sent again when Instantly is down', async () => {
   let l = await db.getCold(RAVI);
   assert.deepEqual([l.status, l.value, l.push], ['won', 150000, 1]);
   await syncCold();
-  assert.match(await open('?view=cold'), /too many requests[\s\S]*₹1,50,000/);
+  assert.match(await open('?view=cold&show=won'), /too many requests[\s\S]*₹1,50,000/);
+  assert.match(await open('?view=outcomes'), /those show “\?”/, 'the results page still opens');
   fake.down = false;
   await syncCold();
   l = await db.getCold(RAVI);
   assert.deepEqual([l.status, l.push], ['won', 0]);
   assert.equal(fake.updates.at(-1).interest_value, 4);
   assert.doesNotMatch(await open('?view=cold'), /too many requests/);
+});
+
+test('the results count each thing on its own day', async () => {
+  const period = { from: '2026-12-01', to: '2027-01-01' };
+  const l = (more) => ({ status: 'new', service: 'AI', campaign: 'IKF · AI', owner: '', next: { rank: 0 }, first_reply: '2026-12-02T00:00:00Z', ...more });
+  const r = countResults([
+    l({ answered_at: '2026-12-02T04:00:00Z', next: { rank: 100 } }),
+    l({ status: 'won', owner: 'Vik', first_reply: '2026-10-01T00:00:00Z', meeting_at: '2026-11-01T00:00:00Z', won_at: '2026-12-05T00:00:00Z', value: 50000 }),
+    l({ status: 'won', won_at: '2026-11-05T00:00:00Z', first_reply: '2026-10-01T00:00:00Z', value: 900 }),
+    l({ status: 'lost', meeting_at: '2026-12-03T00:00:00Z', value: 700 }),
+    l({ status: 'meeting', owner: 'Vik', first_reply: '2026-10-01T00:00:00Z', value: 3000 }),
+  ], [{ campaign_name: 'IKF · AI', emails_sent_count: 10, reply_count_unique: 3 }], period);
+  assert.deepEqual([r.total.sent, r.total.replied, r.total.interested, r.total.meetings, r.total.won, r.total.value, r.total.open, r.total.waiting], [10, 3, 2, 1, 1, 50000, 3000, 1]);
+  assert.deepEqual(r.person.map((p) => [p.name, p.won, p.open]), [['Vik', 1, 3000], ['', 0, 0]]);
+  assert.deepEqual(r.speed, { answered: 1, unanswered: 1, day: 1, hours: 4 });
+  const last = periodOf('last', Date.parse('2027-01-01T01:00:00+05:30'));
+  assert.deepEqual([last.firstDay, last.lastDay], ['2026-12-01', '2026-12-31']);
+  const weeks = trendOf([{ first_reply: '2026-12-14T20:00:00Z' }], [{ date: '2026-12-15', sent: 5, unique_replies: 1 }], periodOf('quarter', Date.parse('2026-12-15T10:00:00Z')));
+  assert.equal(weeks.length, 13);
+  assert.deepEqual(weeks.at(-1), { label: 'Week from Wed, 9 Dec', sent: 5, replied: 1, interested: 1 });
+  assert.equal(trendOf([], [], periodOf('year')).length, 12);
+  assert.deepEqual([last.name, last.from, last.to], ['December 2026', '2026-11-30T18:30:00.000Z', '2026-12-31T18:30:00.000Z'], 'months follow the Indian calendar');
+});
+
+test('corrected statuses take their day back', () => {
+  const won = milestones({}, 'won', 'b');
+  assert.deepEqual(won, { meeting_at: '', won_at: 'b' });
+  assert.deepEqual(milestones({ meeting_at: 'a' }, 'won', 'b'), { meeting_at: 'a', won_at: 'b' });
+  assert.deepEqual(milestones({ meeting_at: 'a', won_at: 'b' }, 'lost', 'c'), { meeting_at: 'a', won_at: '' });
+  assert.deepEqual(milestones({ meeting_at: 'a' }, 'contacted', 'c'), { meeting_at: '', won_at: '' });
+});
+
+test('a list shows the words without the signature', async () => {
+  const before = (await db.getCold(RAVI)).reply_text;
+  await db.updateCold(RAVI, { reply_text: 'Please call me.\n\nThanks & Regards,\nRavi Shah' });
+  assert.match(await open('?view=cold&show=every'), /“Please call me\.”/);
+  await db.updateCold(RAVI, { reply_text: before });
+});
+
+test('the results page shows what was saved', async () => {
+  const page = await open('?view=outcomes');
+  assert.match(page, />1,500<\/strong>/);
+  assert.match(page, /Clients won<\/span>.*?>1<\/b><span class="small muted">₹1,50,000/);
+  assert.match(page, /Vik<\/th>/);
+  assert.match(page, /Campaigns no longer in Instantly<\/th><td>300<\/td>/);
+  assert.match(fake.range.get('start_date'), /^\d{4}-\d\d-01$/, 'whole days only, because Instantly rounds times down to the day');
+  const l = await db.getCold(RAVI);
+  assert.ok(l.first_reply && l.answered_at > l.first_reply && l.won_at);
+  for (const p of ['last', 'quarter', 'year', 'nonsense']) assert.match(await open(`?view=outcomes&period=${p}`), /Results of our cold emails/);
 });
 
 test('wrong entries are refused and what was typed is kept', async () => {

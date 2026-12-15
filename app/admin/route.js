@@ -7,7 +7,9 @@ import { dayText, istDay, istStamp } from '../../lib/dates.js';
 import { afterCall, callLine, loadSites, monthlyResults, OUTCOMES, STATUSES, statusLine } from '../../lib/pipeline.js';
 import { addPage, chosenWebsites, confirmPage, loginPage, menuCounts, messagePage, requestsPage, sitePage, teamPage, todayPage, websitesPage } from '../../lib/admin-view.js';
 import { coldLink, chosenLeads, leadPage, leadsPage, rupees } from '../../lib/cold-view.js';
-import { afterContact, COLD, COLD_OUTCOMES, coldNext, coldWaiting, conversation, loadCold, pushStatus, syncCold, syncDue } from '../../lib/cold.js';
+import { afterContact, milestones, COLD, COLD_OUTCOMES, coldNext, coldWaiting, conversation, loadCold, pushStatus, syncCold, syncDue } from '../../lib/cold.js';
+import { coldResults } from '../../lib/cold-results.js';
+import { outcomesPage } from '../../lib/cold-results-view.js';
 import { instantlyOn } from '../../lib/instantly.js';
 import { withBase } from '../../lib/base.js';
 
@@ -112,6 +114,7 @@ async function show(request, { name: user, owner }) {
   const [sites, requests, team, cold] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : [], loadCold()]);
   const ctx = { user, owner, counts: menuCounts(sites, requests, team, coldWaiting(cold)), ok: query.get('ok') };
   if (view === 'cold') return query.get('format') === 'csv' ? csvFile('leads', LEAD_COLUMNS, chosenLeads(cold, query, user).list) : showLeads(cold, query, ctx);
+  if (view === 'outcomes') return html(outcomesPage({ results: await coldResults(cold, query.get('period')), ctx }));
   if (query.get('lead')) return showLead(clean(query.get('lead'), 200).toLowerCase(), { sites, cold, ctx });
   if (query.get('format') === 'csv') return csvFile('websites', WEBSITE_COLUMNS, personLines(chosenWebsites(sites, query, user).list));
   if (view === 'requests') return html(requestsPage({ requests, sites, cold, ctx }));
@@ -240,7 +243,7 @@ const onLead = (email, ok) => `/admin?lead=${encodeURIComponent(email)}&ok=${ok}
 async function saveLeadWork(l, changes) {
   const status = changes.status ?? l.status;
   const moved = COLD[status].remote !== COLD[l.status].remote;
-  await updateCold(l.email, { ...changes, ...(status !== l.status && { updated: new Date().toISOString() }), ...(moved && { push: 1 }) });
+  await updateCold(l.email, { ...changes, ...milestones(l, status), ...(status !== l.status && { updated: new Date().toISOString() }), ...(moved && { push: 1 }) });
   return !moved || pushStatus({ ...l, status });
 }
 const LEAD_CHANGES = {
@@ -256,7 +259,7 @@ const LEAD_CHANGES = {
     const day = callDay(form, 'cold-call');
     if (COLD_OUTCOMES[outcome].date && !day) throw new Refused('cold-call', 'Choose the meeting date first.');
     const after = afterContact(outcome, l.status, day);
-    const told = await saveLeadWork(l, { status: after.status, next_call: after.nextCall, owner: l.owner || user, touched: new Date().toISOString() });
+    const told = await saveLeadWork(l, { status: after.status, next_call: after.nextCall, owner: l.owner || user, touched: new Date().toISOString(), answered_at: l.answered_at || new Date().toISOString() });
     if (note) await addNote(noteKey(l.email), note, { author: user });
     await addNote(noteKey(l.email), `Result: ${COLD_OUTCOMES[outcome].label}.${after.nextCall ? ` ${outcome === 'meeting' ? 'Meeting' : 'Next call'} ${dayText(after.nextCall)}.` : ''}`, { author: user, kind: 'log' });
     return onLead(l.email, told ? 'call' : 'later');

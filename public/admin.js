@@ -82,6 +82,39 @@
   });
   addEventListener('beforeunload', (event) => { if (edited.size) event.preventDefault(); });
 
+  // Numbers count up once. The page already holds the final number, so nothing depends on this.
+  if (matchMedia('(prefers-reduced-motion: no-preference)').matches && !document.hidden) {
+    document.querySelectorAll('[data-count]').forEach((node) => {
+      const end = Number(node.dataset.count);
+      const last = node.textContent;
+      if (!(end > 4)) return;
+      const start = performance.now();
+      const step = (now) => {
+        const part = Math.min(1, Math.max(0, now - start) / 1100);
+        node.textContent = part < 1 ? Math.round(end * (1 - (1 - part) ** 3)).toLocaleString('en-IN') : last;
+        if (part < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
+  // The value under the pointer in a graph. The same numbers are in the table below it.
+  const tip = document.createElement('div');
+  tip.className = 'tip';
+  tip.setAttribute('aria-hidden', 'true');
+  tip.append(document.createElement('b'), document.createElement('span'));
+  document.addEventListener('pointerover', (event) => {
+    const mark = event.target.closest?.('[data-tip]');
+    if (!mark) { tip.remove(); return; }
+    tip.firstChild.textContent = mark.dataset.tip;
+    tip.lastChild.textContent = mark.dataset.tipLabel;
+    document.body.append(tip);
+    const box = mark.getBoundingClientRect();
+    const left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, box.left + box.width / 2 - tip.offsetWidth / 2));
+    tip.style.transform = `translate(${left}px, ${Math.max(8, box.top - tip.offsetHeight - 6)}px)`;
+  });
+  addEventListener('scroll', () => tip.remove(), { passive: true });
+
   // Open the section a link points to, such as #contact-3.
   const target = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
   if (target && target.tagName === 'DETAILS') target.open = true;
