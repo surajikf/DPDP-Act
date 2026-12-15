@@ -9,8 +9,8 @@ import path from 'node:path';
 registerHooks({ resolve: (name, context, next) => next(name === 'next/server' ? 'next/server.js' : name, context) });
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dpdp-admin-'));
-process.env.ADMIN_PASSWORD = 'test-only';
-for (const key of ['SUPABASE_DB_URL', 'TURSO_DATABASE_URL', 'SHEET_WEBHOOK_URL', 'MAIL_WEBHOOK_URL', 'CLIENT_IP_HEADER', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'ADMIN_EMAILS']) delete process.env[key];
+Object.assign(process.env, { GOOGLE_CLIENT_ID: 'client-1', GOOGLE_CLIENT_SECRET: 'secret-1', ADMIN_EMAILS: 'asha@gmail.test, priya@gmail.test, @ikf.test' });
+for (const key of ['SUPABASE_DB_URL', 'TURSO_DATABASE_URL', 'SHEET_WEBHOOK_URL', 'MAIL_WEBHOOK_URL', 'CLIENT_IP_HEADER']) delete process.env[key];
 
 const { safeNext } = await import('../lib/admin-auth.js');
 const { istStamp, istText } = await import('../lib/dates.js');
@@ -22,74 +22,87 @@ const { HOW } = await import('../lib/report-notes.js');
 const admin = await import('../app/admin/route.js');
 const form = (body, headers = {}) => admin.POST(new Request('http://x.test/admin', {
   method: 'POST', body: new URLSearchParams(body), headers: { host: 'x.test', origin: 'http://x.test', ...headers } }));
-const login = (password, ip, extra = {}) => form({ kind: 'login', name: 'Priya', password, ...extra }, { 'x-forwarded-for': ip });
 const cookieOf = (response) => response.headers.get('set-cookie')?.split(';')[0];
 const open = (cookie, path = '/admin') => admin.GET(new Request(`http://x.test${path}`, { headers: { host: 'x.test', ...(cookie && { cookie }) } }));
 const signedIn = async (cookie) => (await (await open(cookie)).text()).includes('Signed in as');
 
+const google = await import('../app/api/auth/google/route.js');
+const call = (path, cookie, headers) => google.GET(new Request(`http://x.test/api/auth/google${path}`, { headers: { host: 'x.test', ...(cookie && { cookie }), ...headers } }));
+const codes = new Map();
+const sentMail = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, options) => {
+  if (String(url) === 'https://mail.test/') { sentMail.push(JSON.parse(options.body)); return Response.json({ ok: true }); }
+  if (!String(url).startsWith('https://oauth2.googleapis.com/')) return realFetch(url, options);
+  assert.ok(options.body.get('code_verifier'));
+  return Response.json(codes.get(options.body.get('code'))());
+};
+// Plays Google: answers with an identity made from the request and the given changes.
+async function tryAs(changes, { state, next = '/admin', headers } = {}) {
+  const start = await call(`?next=${encodeURIComponent(next)}`, '', headers);
+  const to = new URL(start.headers.get('location'));
+  assert.equal(to.host, 'accounts.google.com');
+  assert.match(to.searchParams.get('redirect_uri'), /^https?:\/\/x\.test\/api\/auth\/google$/);
+  assert.ok(!to.href.includes('secret-1'));
+  const code = `code-${codes.size + 1}`;
+  codes.set(code, () => {
+    const id = { iss: 'https://accounts.google.com', aud: 'client-1', exp: Date.now() / 1000 + 60, nonce: to.searchParams.get('nonce'), email_verified: true, name: 'Asha K', ...changes };
+    return { id_token: `x.${Buffer.from(JSON.stringify(id)).toString('base64url')}.x` };
+  });
+  return call(`?code=${code}&state=${state || to.searchParams.get('state')}`, cookieOf(start), headers);
+}
+const login = (options) => tryAs({ email: 'priya@gmail.test', name: 'Priya' }, options);
+
 test('signing in sets a safe cookie and returns to the page that was asked for', async () => {
-  const response = await login('test-only', '1.0.0.1', { next: '/admin?site=shop.test' });
+  const response = await login({ next: '/admin?site=shop.test' });
   assert.equal(response.status, 303);
   assert.equal(response.headers.get('location'), '/admin?site=shop.test');
-  assert.match(response.headers.get('set-cookie'), /HttpOnly; SameSite=Lax$/);
+  assert.match(response.headers.getSetCookie()[0], /HttpOnly; SameSite=Lax$/);
   assert.equal(await signedIn(cookieOf(response)), true);
-  const secure = await form({ kind: 'login', name: 'Priya', password: 'test-only' }, { 'x-forwarded-proto': 'https' });
-  assert.match(secure.headers.get('set-cookie'), /; Secure$/, 'https only when the site uses https');
+  const secure = await login({ headers: { 'x-forwarded-proto': 'https' } });
+  assert.match(secure.headers.getSetCookie()[0], /; Secure$/, 'https only when the site uses https');
   assert.match((await form({ kind: 'logout' })).headers.get('set-cookie'), /Max-Age=0/);
   for (const bad of ['https://evil.test', '//evil.test', '/admin.evil', '/admin?x=\r\nSet-Cookie:a', '/api/report/../../x', 'javascript:alert(1)']) assert.equal(safeNext(bad), '/admin', bad);
   assert.equal(safeNext('/api/report/abc?type=sales'), '/api/report/abc?type=sales');
 });
 
 test('a changed, made-up or out-of-date cookie does not sign anyone in', async () => {
-  const cookie = cookieOf(await login('test-only', '1.0.0.2'));
+  const cookie = cookieOf(await login());
   const [body, signature] = cookie.slice('dpdp_admin='.length).split('.');
   const forged = Buffer.from(JSON.stringify({ name: 'Boss', until: Date.now() + 1e9 })).toString('base64url');
   for (const value of ['', 'x', `${forged}.${signature}`, `${body}.`, `${body}.AAAA`]) assert.equal(await signedIn(`dpdp_admin=${value}`), false, value);
   const real = Date.now;
   Date.now = () => real() + 13 * 3_600_000;
   try { assert.equal(await signedIn(cookie), false, 'ends after 12 hours'); } finally { Date.now = real; }
-  process.env.ADMIN_PASSWORD = 'changed';
-  assert.equal(await signedIn(cookie), false, 'a new password signs everyone out');
-  process.env.ADMIN_PASSWORD = 'test-only';
+  process.env.GOOGLE_CLIENT_SECRET = 'changed';
+  assert.equal(await signedIn(cookie), false, 'a new client secret signs everyone out');
+  process.env.GOOGLE_CLIENT_SECRET = 'secret-1';
 });
 
-test('ten wrong passwords lock the address out, even for the right one', async () => {
-  for (let i = 0; i < 10; i += 1) assert.equal((await login(`wrong${i}`, '1.1.1.1')).status, 403);
-  assert.equal((await login('wrong', '1.1.1.1')).status, 429);
-  assert.equal((await login('test-only', '1.1.1.1')).status, 429);
-  assert.equal((await login('test-only', '2.2.2.2')).status, 303, 'other addresses still work');
-  assert.match(await (await login('wrong', '2.2.2.2', { name: '"><script>' })).text(), /value="&quot;&gt;&lt;script&gt;"/);
+test('there is no password login any more', async () => {
+  process.env.ADMIN_PASSWORD = 'old-one';
+  const response = await form({ kind: 'login', name: 'Priya', password: 'old-one' });
+  assert.equal(response.status, 403);
+  assert.equal(response.headers.get('set-cookie'), null);
+  const html = await (await open()).text();
+  assert.ok(html.includes('Sign in with Google') && !html.includes('<input'));
+  delete process.env.ADMIN_PASSWORD;
 });
 
 test('Google lets in only the people on the list', async () => {
-  const google = await import('../app/api/auth/google/route.js');
-  const call = (path, cookie) => google.GET(new Request(`http://x.test/api/auth/google${path}`, { headers: { host: 'x.test', ...(cookie && { cookie }) } }));
-  assert.equal((await call('')).status, 503, 'off until it is set up');
-  Object.assign(process.env, { GOOGLE_CLIENT_ID: 'client-1', GOOGLE_CLIENT_SECRET: 'secret-1', ADMIN_EMAILS: 'asha@gmail.test, @ikf.test' });
-  const realFetch = globalThis.fetch;
-  // Plays Google: answers with an identity made from the request and the given changes.
-  async function tryAs(changes, { state } = {}) {
-    const start = await call('?next=/admin?view=websites');
-    const to = new URL(start.headers.get('location'));
-    assert.equal(to.host, 'accounts.google.com');
-    assert.equal(to.searchParams.get('redirect_uri'), 'http://x.test/api/auth/google');
-    assert.ok(!to.href.includes('secret-1'));
-    globalThis.fetch = async (url, { body }) => {
-      assert.ok(body.get('code_verifier'));
-      const id = { iss: 'https://accounts.google.com', aud: 'client-1', exp: Date.now() / 1000 + 60, nonce: to.searchParams.get('nonce'), email_verified: true, name: 'Asha K', ...changes };
-      return Response.json({ id_token: `x.${Buffer.from(JSON.stringify(id)).toString('base64url')}.x` });
-    };
-    return call(`?code=c&state=${state || to.searchParams.get('state')}`, cookieOf(start));
-  }
+  const before = { GOOGLE_CLIENT_ID: 'client-1', ADMIN_EMAILS: process.env.ADMIN_EMAILS };
   const realError = console.error;
   try {
-    const ok = await tryAs({ email: 'Asha@Gmail.test' });
+    const ok = await tryAs({ email: 'Asha@Gmail.test' }, { next: '/admin?view=websites' });
     assert.equal(ok.headers.get('location'), '/admin?view=websites');
-    const cookie = ok.headers.getSetCookie()[0].split(';')[0];
+    const cookie = cookieOf(ok);
     assert.equal(await signedIn(cookie), true);
     assert.equal((await tryAs({ email: 'new@ikf.test', hd: 'ikf.test' })).status, 303, 'anyone in the company');
-    assert.equal((await tryAs({ email: 'fake@ikf.test' })).status, 403, 'a personal account with a company address');
-    assert.equal((await tryAs({ email: 'x@other.test', hd: 'other.test' })).status, 403);
+    for (const who of [{ email: 'fake@ikf.test' }, { email: 'x@other.test', hd: 'other.test' }]) {
+      const waiting = await tryAs(who);
+      assert.ok(!waiting.headers.get('set-cookie'), `${who.email} has to wait`);
+      assert.match(await waiting.text(), /request is with the owner/);
+    }
     assert.equal((await tryAs({ email: 'asha@gmail.test', email_verified: false })).status, 403);
     assert.equal((await tryAs({ email: 'asha@gmail.test' }, { state: 'wrong' })).status, 403);
     assert.equal((await call('?code=c&state=s')).status, 403, 'not started in this browser');
@@ -97,10 +110,15 @@ test('Google lets in only the people on the list', async () => {
     for (const wrong of [{ aud: 'other-app' }, { nonce: 'old' }, { exp: 1 }, { iss: 'https://evil.test' }]) assert.equal((await tryAs({ email: 'asha@gmail.test', ...wrong })).status, 502);
     process.env.ADMIN_EMAILS = '@ikf.test';
     assert.equal(await signedIn(cookie), false, 'taken off the list, signed out');
+    for (const key of ['GOOGLE_CLIENT_ID', 'ADMIN_EMAILS']) {
+      Object.assign(process.env, before);
+      delete process.env[key];
+      assert.equal((await open(cookie)).status, 503, `closed without ${key}`);
+      assert.equal((await call('')).status, 503);
+    }
   } finally {
     console.error = realError;
-    globalThis.fetch = realFetch;
-    for (const key of ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'ADMIN_EMAILS']) delete process.env[key];
+    Object.assign(process.env, before);
   }
 });
 
@@ -155,7 +173,7 @@ test('both reports work for an old check with no evidence and for a perfect site
 // Through the real routes, with a temporary database.
 const db = await import('../lib/db.js');
 const report = await import('../app/api/report/[token]/route.js');
-const COOKIE = cookieOf(await login('test-only', '9.9.9.9'));
+const COOKIE = cookieOf(await login());
 const request = (path, { auth = true, body, origin = 'http://x.test' } = {}) => new Request(`http://x.test${path}`, {
   ...(body && { method: 'POST', body: new URLSearchParams(body) }),
   headers: { host: 'x.test', 'x-forwarded-for': '9.9.9.9', ...(auth && { cookie: COOKIE }), ...(body && { origin }) } });
@@ -207,7 +225,7 @@ test('a website page shows its emails safely', async () => {
   assert.equal((await admin.GET(request('/admin?site=nothere.test'))).status, 404);
   for (const path of ['/admin', '/admin?site=shop.test', '/admin?view=websites', '/admin?view=enquiries', '/admin?view=requests', '/admin?format=csv']) {
     const text = await (await admin.GET(request(path, { auth: false }))).text();
-    assert.ok(text.includes('type="password"') && !/Asha|shop\.test<|Signed in as/.test(text), path);
+    assert.ok(text.includes('Sign in with Google') && !/Asha|shop\.test<|Signed in as/.test(text), path);
   }
 });
 
@@ -348,4 +366,106 @@ test('deleting the last enquiry also deletes its emails and the notes', async ()
   assert.ok(!/Asha|Hot lead/.test(html));
   assert.equal((await db.notesFor('shop.test')).length, 0);
   assert.equal((await db.mailsForLead(ashaId)).length, 0);
+});
+
+test('the names used on Vercel, Client_ID and Client_secret, work too', async () => {
+  const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET } = process.env;
+  delete process.env.GOOGLE_CLIENT_ID;
+  delete process.env.GOOGLE_CLIENT_SECRET;
+  Object.assign(process.env, { Client_ID: 'client-1', Client_secret: 'secret-1' });
+  try {
+    assert.equal(await signedIn(cookieOf(await login())), true);
+  } finally {
+    delete process.env.Client_ID;
+    delete process.env.Client_secret;
+    Object.assign(process.env, { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET });
+  }
+});
+
+test('new people wait until an owner approves them', async () => {
+  const neha = { email: 'neha@gmail.test', name: 'Neha <b>' };
+  assert.match(await (await tryAs(neha)).text(), /request is with the owner/);
+  const team = await see('/admin?view=team');
+  assert.ok(team.includes('neha@gmail.test') && team.includes('Neha &lt;b&gt;'));
+  assert.match(await see('/admin'), /asking to use this admin/);
+
+  assert.equal((await post({ kind: 'team-approve', email: neha.email })).status, 303);
+  const cookie = cookieOf(await tryAs(neha));
+  assert.equal(await signedIn(cookie), true);
+  // She is in the team, but not an owner.
+  const asNeha = (body) => form(body, { cookie });
+  assert.ok(!(await (await open(cookie)).text()).includes('view=team'));
+  assert.equal((await open(cookie, '/admin?view=team')).status, 403);
+  await tryAs({ email: 'friend@gmail.test' });
+  assert.equal((await asNeha({ kind: 'team-approve', email: 'friend@gmail.test' })).status, 403);
+  assert.equal(await db.accessOf('friend@gmail.test'), 'waiting');
+
+  await post({ kind: 'team-remove', email: neha.email });
+  assert.equal(await signedIn(cookie), false, 'removed, signed out straight away');
+  const pdf = new Request(`http://x.test/api/report/${token}`, { headers: { host: 'x.test', cookie } });
+  assert.equal((await report.GET(pdf, { params: Promise.resolve({ token }) })).status, 303, 'no PDFs either');
+  const again = await tryAs(neha);
+  assert.equal(again.status, 403);
+  assert.equal(await db.accessOf(neha.email), 'refused', 'asking again does not undo it');
+  assert.equal((await post({ kind: 'team-approve', email: 'nobody@gmail.test' })).status, 404);
+});
+
+test('the owner gets one email when someone new asks for access', async () => {
+  Object.assign(process.env, { MAIL_WEBHOOK_URL: 'https://mail.test/', MAIL_SECRET: 's' });
+  try {
+    const { flush } = await import('../lib/send.js');
+    const zoya = { email: 'zoya@gmail.test', name: 'Zoya <i>' };
+    const headers = { 'x-forwarded-for': '7.7.7.7' }; // earlier tests used up the limit for one address
+    await tryAs(zoya, { headers });
+    await new Promise((done) => setTimeout(done, 100));
+    await flush();
+    await tryAs(zoya, { headers }); // a second try does not send another
+    await new Promise((done) => setTimeout(done, 100));
+    await flush();
+    const mails = sentMail.filter((m) => m.html.includes('zoya@gmail.test'));
+    assert.equal(mails.length, 1);
+    assert.equal(mails[0].to, 'asha@gmail.test', 'the first owner');
+    assert.ok(mails[0].html.includes('Zoya &lt;i&gt;'));
+  } finally {
+    delete process.env.MAIL_WEBHOOK_URL;
+    delete process.env.MAIL_SECRET;
+  }
+});
+
+test('ready-made messages fit the person and the status', async () => {
+  const { emailLink, messagesFor, whatsappLink } = await import('../lib/messages.js');
+  const site = { host: 'shop.test', score: 31, status: 'new' };
+  const gap = { id: 'policy-linked', status: 'fail', title: 'x' };
+  const asked = messagesFor({ site, person: { name: 'Asha', token: 't' }, gap, user: 'Suraj' });
+  assert.match(asked[0].text, /^Hello Asha, this is Suraj from IKF\.\n\nThank you for checking shop\.test.*scored 31 out of 100/);
+  assert.match(asked[0].text, /The main thing to fix: No privacy policy link on the home page\./);
+  const found = messagesFor({ site, person: { name: 'Ravi' }, user: 'Suraj' });
+  assert.match(found[0].text, /We checked shop\.test/, 'a contact we found never asked us');
+  assert.doesNotMatch(found[0].text, /Thank you|undefined|null/);
+  assert.match(messagesFor({ site: { ...site, score: null }, person: { name: 'M', token: 't', kind: 'review' }, user: 'S' })[0].text, /could not open it/);
+  assert.equal(messagesFor({ site: { ...site, status: 'called' }, person: { name: 'A' }, user: 'S' })[0].id, 'missed');
+  assert.equal(messagesFor({ site: { ...site, status: 'interested' }, person: { name: 'A' }, user: 'S' })[0].id, 'follow');
+  assert.match(whatsappLink('98765 43210', 'Hi & bye'), /^https:\/\/wa\.me\/919876543210\?text=Hi%20%26%20bye$/);
+  assert.equal(whatsappLink('12345', 'x'), '');
+  assert.ok(emailLink('a@b.test?bcc=x@y.test', { subject: 's', text: 't' }).startsWith('mailto:a@b.test%3Fbcc%3Dx%40y.test?subject=s'));
+});
+
+test('the results page counts each month', async () => {
+  const { monthlyResults } = await import('../lib/pipeline.js');
+  const before = (await monthlyResults())[0];
+  await db.saveScan(scanOf('results.test', 50));
+  await db.saveScan(scanOf('www.ikf.co.in', 50));
+  await leadOf('results.test', 'Tara', { phone: '+91 90000 00009' });
+  await post({ kind: 'call', host: 'results.test', outcome: 'noanswer' });
+  await post({ kind: 'call', host: 'results.test', outcome: 'won' });
+  const months = await monthlyResults();
+  const added = (m) => Object.fromEntries(['checks', 'enquiries', 'calls', 'won'].map((k) => [k, m[k] - before[k]]));
+  assert.equal(months.length, 12);
+  assert.deepEqual(added(months[0]), { checks: 1, enquiries: 1, calls: 2, won: 1 });
+  // Marked Won by mistake and put right: no longer a client.
+  await post({ kind: 'followup', host: 'results.test', status: 'interested' });
+  assert.equal(added((await monthlyResults())[0]).won, 0);
+  const january = (await monthlyResults(Date.parse('2027-01-31T20:00:00Z'))).map((m) => m.month);
+  assert.deepEqual([january[0], january.at(-1)], ['2027-02', '2026-03'], 'months follow Indian time and cross the new year');
+  assert.match(await see('/admin?view=results'), /Clients won/);
 });

@@ -19,7 +19,7 @@ const REPORTS = {
 };
 
 export async function GET(request, { params }) {
-  const refused = denied(request);
+  const refused = await denied(request);
   if (refused) return refused;
   const { token } = await params;
   const type = new URL(request.url).searchParams.get('type') || 'complete';

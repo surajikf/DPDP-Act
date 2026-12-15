@@ -1,11 +1,11 @@
-import { addContact, addNote, deleteContact, deleteLead, deleteNote, deleteNotesFor, deleteRequest, deleteSite, finishRequest, getLead, getScan, listRequests, mailFailing, mailsForLead, notesFor, purgeOld, saveFollowup, siteKey, storageWarning, updateContact, updateLead, updateNote } from '../../lib/db.js';
+import { accessOf, addContact, addNote, decideAccess, deleteContact, deleteLead, deleteNote, deleteNotesFor, deleteRequest, deleteSite, finishRequest, getLead, getScan, listRequests, listTeam, mailFailing, mailsForLead, notesFor, purgeOld, saveFollowup, siteKey, storageWarning, updateContact, updateLead, updateNote } from '../../lib/db.js';
 import { sendAfter } from '../../lib/after.js';
 import { mailEnabled } from '../../lib/send.js';
 import { clean, escapeHtml as e, isEmail } from '../../lib/http.js';
-import { canSignIn, currentUser, safeNext, sameOrigin, signIn, signOutCookie } from '../../lib/admin-auth.js';
+import { currentUser, googleOn, safeNext, sameOrigin, signOutCookie } from '../../lib/admin-auth.js';
 import { dayText, istDay, istStamp } from '../../lib/dates.js';
-import { afterCall, loadSites, OUTCOMES, STATUSES } from '../../lib/pipeline.js';
-import { addPage, chosenEnquiries, chosenWebsites, confirmPage, enquiriesPage, loginPage, menuCounts, messagePage, requestsPage, sitePage, todayPage, websitesPage } from '../../lib/admin-view.js';
+import { afterCall, callLine, loadSites, monthlyResults, OUTCOMES, STATUSES, statusLine } from '../../lib/pipeline.js';
+import { addPage, chosenEnquiries, chosenWebsites, confirmPage, enquiriesPage, loginPage, menuCounts, messagePage, requestsPage, resultsPage, sitePage, teamPage, todayPage, websitesPage } from '../../lib/admin-view.js';
 import { withBase } from '../../lib/base.js';
 
 export const runtime = 'nodejs';
@@ -44,7 +44,7 @@ const WEBSITE_COLUMNS = [
 // ---------- Pages ----------
 
 // Only shown when something needs attention.
-async function notices(requests) {
+async function notices(requests, ctx) {
   const failing = await mailFailing();
   const list = [];
   const warning = storageWarning();
@@ -53,7 +53,8 @@ async function notices(requests) {
   else if (failing) list.push(`${failing} email${failing === 1 ? '' : 's'} could not be sent yet. The app keeps trying. If this stays, check the email script (email-script/SETUP.md).`);
   const open = requests.filter((r) => !r.done_at).length;
   return list.map((text) => `<p class="alert">${e(text)}</p>`).join('')
-    + (open ? `<p class="alert"><a href="${withBase('/admin?view=requests')}">${open === 1 ? '1 person is' : `${open} people are`} waiting for an answer about their personal data</a></p>` : '');
+    + (open ? `<p class="alert"><a href="${withBase('/admin?view=requests')}">${open === 1 ? '1 person is' : `${open} people are`} waiting for an answer about their personal data</a></p>` : '')
+    + (ctx.owner && ctx.counts.team ? `<p class="alert"><a href="${withBase('/admin?view=team')}">${ctx.counts.team === 1 ? '1 person is' : `${ctx.counts.team} people are`} asking to use this admin</a></p>` : '');
 }
 
 async function showSite(sites, host, ctx, status = 200) {
@@ -69,22 +70,26 @@ async function showSite(sites, host, ctx, status = 200) {
   return html(sitePage({ site, result, notes, mails: mails.flat(), owners, ctx }), status);
 }
 
-async function show(request, user) {
+const ownersOnly = (ctx) => messagePage('Only the owner can do that', 'Ask the owner to approve or remove people. Nothing was changed.', ctx);
+
+async function show(request, { name: user, owner }) {
   await purgeOld();
   const query = new URL(request.url).searchParams;
   const view = query.get('view');
-  const [sites, requests] = await Promise.all([loadSites(), listRequests()]);
-  const ctx = { user, counts: menuCounts(sites, requests), ok: query.get('ok') };
+  const [sites, requests, team] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : []]);
+  const ctx = { user, owner, counts: menuCounts(sites, requests, team), ok: query.get('ok') };
   if (query.get('format') === 'csv') {
     return view === 'websites' ? csvFile('websites', WEBSITE_COLUMNS, chosenWebsites(sites, query, user).list.map((s) => ({ s })))
       : csvFile('enquiries', ENQUIRY_COLUMNS, chosenEnquiries(sites, query).list);
   }
   if (view === 'requests') return html(requestsPage({ requests, sites, ctx }));
+  if (view === 'results') return html(resultsPage({ months: await monthlyResults(), ctx }));
+  if (view === 'team') return owner ? html(teamPage({ team, ctx })) : html(ownersOnly(ctx), 403);
   if (query.get('site')) return showSite(sites, query.get('site'), ctx);
   if (view === 'websites') return html(websitesPage({ sites, query, ctx }));
   if (view === 'enquiries') return html(enquiriesPage({ sites, query, ctx }));
   if (view === 'add') return html(addPage({ ctx }));
-  return html(todayPage({ sites, notices: await notices(requests), ctx }));
+  return html(todayPage({ sites, notices: await notices(requests, ctx), ctx }));
 }
 
 // ---------- Changes ----------
@@ -126,7 +131,7 @@ const SITE_CHANGES = {
     const after = afterCall(outcome, site.status, callDay(form, 'call'));
     await saveFollowup({ host: site.host, ...after, owner: site.owner || user });
     if (note) await addNote(site.host, note, { author: user });
-    await addNote(site.host, `Call: ${OUTCOMES[outcome].label}.${after.nextCall ? ` Next call ${dayText(after.nextCall)}.` : ''}`, { author: user, kind: 'log' });
+    await addNote(site.host, `${callLine(outcome)}${after.nextCall ? ` Next call ${dayText(after.nextCall)}.` : ''}`, { author: user, kind: 'log' });
     return form.get('back') === 'today' ? '/admin?ok=call' : onSite(site.host, 'call');
   },
   async followup({ form, user, site }) {
@@ -136,7 +141,7 @@ const SITE_CHANGES = {
     const owner = clean(form.get('owner'), 40).replace(/\s+/g, ' ');
     await saveFollowup({ host: site.host, status, nextCall, owner });
     const changes = [
-      status !== site.status && `Status: ${STATUSES[site.status]} to ${STATUSES[status]}.`,
+      status !== site.status && statusLine(site.status, status),
       nextCall !== site.nextCall && (nextCall ? `Next call ${dayText(nextCall)}.` : 'Next call removed.'),
       owner !== site.owner && (owner ? `Looked after by ${owner}.` : 'Nobody looks after this website now.'),
     ].filter(Boolean);
@@ -195,15 +200,30 @@ const OTHER_CHANGES = {
   async 'request-delete'({ id }) { await deleteRequest(id); return '/admin?view=requests&ok=deleted-request'; },
 };
 
-async function change(form, user) {
+// Only for owners. Owners themselves come from ADMIN_EMAILS and cannot be changed here.
+const TEAM_CHANGES = { 'team-approve': ['approved', 'approved'], 'team-remove': ['refused', 'removed'] };
+async function changeTeam(kind, form, user) {
+  const email = clean(form.get('email'), 200).toLowerCase();
+  if (!await accessOf(email)) return null;
+  const [status, ok] = TEAM_CHANGES[kind];
+  await decideAccess(email, status, user);
+  return `/admin?view=team&ok=${ok}`;
+}
+
+async function change(form, { name: user, owner }) {
   const kind = String(form.get('kind'));
   const id = Number(form.get('id'));
   const host = siteKey(clean(form.get('host'), 200));
-  const [sites, requests] = await Promise.all([loadSites(), listRequests()]);
-  const ctx = { user, counts: menuCounts(sites, requests) };
+  const [sites, requests, team] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : []]);
+  const ctx = { user, owner, counts: menuCounts(sites, requests, team) };
   const site = sites.find((s) => s.host === host);
   const gone = () => html(messagePage('That is not here any more', 'Someone may have deleted it. Nothing was changed.', ctx), 404);
 
+  if (Object.hasOwn(TEAM_CHANGES, kind)) {
+    if (!owner) return html(ownersOnly(ctx), 403);
+    const next = await changeTeam(kind, form, user);
+    return next ? go(next) : gone();
+  }
   const task = Object.hasOwn(SITE_CHANGES, kind) ? SITE_CHANGES[kind] : Object.hasOwn(OTHER_CHANGES, kind) ? OTHER_CHANGES[kind] : null;
   if (!task) return html(messagePage('We did not understand that', 'Please go back and try again. Nothing was changed.', ctx), 400);
   if (Object.hasOwn(SITE_CHANGES, kind) && !site) return gone();
@@ -229,33 +249,30 @@ function failed(error, user) {
 }
 
 export async function GET(request) {
-  const user = currentUser(request);
-  if (!user) {
-    const query = new URL(request.url).searchParams;
-    const next = safeNext(query.get('next') || `/admin${new URL(request.url).search}`);
-    return html(loginPage({ next }), canSignIn() ? 200 : 503);
-  }
-  try { return await show(request, user); } catch (error) { return failed(error, user); }
+  let me;
+  try {
+    me = await currentUser(request);
+    if (me) return await show(request, me);
+  } catch (error) { return failed(error, me?.name || ''); }
+  const query = new URL(request.url).searchParams;
+  const next = safeNext(query.get('next') || `/admin${new URL(request.url).search}`);
+  return html(loginPage({ next }), googleOn() ? 200 : 503);
 }
 
 export async function POST(request) {
-  const user = currentUser(request);
+  let me;
+  try { me = await currentUser(request); } catch (error) { return failed(error, ''); }
+  const user = me?.name;
   // The browser sends the sign-in by itself, so refuse forms that come from other websites.
   if (!sameOrigin(request)) return html(user ? messagePage('We could not accept that', 'The form did not come from this website. Open the admin again and retry.', { user }) : loginPage({ error: 'That form came from another website. Please sign in here.' }), 403);
   if (Number(request.headers.get('content-length')) > 50_000) return html(messagePage('That is too long', 'Please shorten the text and try again.', { user: user || '' }), 413);
   try {
     const form = await request.formData().catch(() => new FormData());
-    if (form.get('kind') === 'login') {
-      const next = safeNext(form.get('next'));
-      const result = await signIn(request, form);
-      if (result.cookie) return go(next, { 'Set-Cookie': result.cookie });
-      return html(loginPage({ next, error: result.error, name: clean(form.get('name'), 40) }), result.status);
-    }
     if (form.get('kind') === 'logout') return go('/admin', { 'Set-Cookie': signOutCookie(request) });
     if (!user) {
       const host = siteKey(clean(form.get('host'), 200));
       return html(loginPage({ next: host ? `/admin?site=${encodeURIComponent(host)}` : '/admin', error: 'You were signed out, so your last change was not saved. Please sign in and do it again.' }), 403);
     }
-    return await change(form, user);
+    return await change(form, me);
   } catch (error) { return failed(error, user || ''); }
 }

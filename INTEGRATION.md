@@ -62,7 +62,8 @@ Fill in `.env.local`. IKF will give you the real values separately:
 | `CLIENT_IP_HEADER` | `cf-connecting-ip` (the site is behind Cloudflare) |
 | `BROWSER_PATH` | the path from `which google-chrome`, e.g. `/usr/bin/google-chrome` |
 | `SUPABASE_DB_URL` | from IKF |
-| `ADMIN_PASSWORD` | from IKF |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | from IKF. The Google client must list `https://www.ikf.co.in/dpdp-check/api/auth/google` as an authorized redirect URI |
+| `ADMIN_EMAILS` | the owners of `/admin`: email addresses separated by commas. They approve everyone else on the **Team** page, and the first one gets an email when someone new asks |
 | `MAIL_WEBHOOK_URL`, `MAIL_SECRET` | from IKF |
 | `BRAND_EMAIL` | `enquiry@ikf.co.in` |
 | `SCANS_PER_HOUR` | `5` |
@@ -163,7 +164,7 @@ Because the checker lives inside www.ikf.co.in, **the main site** must do these 
 ## Check that it works
 
 1. Open `https://www.ikf.co.in/dpdp-check`, run a check, and fill in the report form.
-2. Open `https://www.ikf.co.in/dpdp-check/admin` and sign in with your name and the password. The enquiry should be there, with no red warning at the top.
+2. Open `https://www.ikf.co.in/dpdp-check/admin` and sign in with Google. The enquiry should be there, with no red warning at the top.
 
 ## Updating later
 
@@ -186,6 +187,7 @@ Always rebuild after changing `BASE_PATH`. Other settings only need a restart.
 | Checks stop part-way through | nginx `proxy_buffering` is on, or its timeouts are below 300s |
 | Every visitor is told "too many checks" | `CLIENT_IP_HEADER` is not set, so everyone shares Cloudflare's address |
 | Saving or signing in at /admin says the form came from another website | nginx is not passing `Host` / `X-Forwarded-Host` (see step 5) |
-| `/admin` asks for a password but none works | `ADMIN_PASSWORD` is empty or the app was not restarted after setting it |
+| `/admin` says sign-in is not set up | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` or `ADMIN_EMAILS` is empty, or the app was not restarted after setting them |
+| Google shows `redirect_uri_mismatch` | The address in the message is missing from the Google client's authorized redirect URIs |
 
 The checker can also run on its own address instead, such as Vercel or `dpdp.ikf.co.in`. For that, see [DEPLOY.md](DEPLOY.md) and leave `BASE_PATH` empty.

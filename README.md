@@ -5,15 +5,15 @@ Checks a website's public pages for signs of DPDP readiness, gives a score and c
 ## Run
 
     npm install
-    copy .env.example .env.local   # set ADMIN_PASSWORD and branding
+    copy .env.example .env.local   # set the Google sign-in and branding
     npm run dev                    # http://localhost:3000
     npm test
 
-Needs Node 22.13 or newer and Chrome or Edge (or BROWSER_PATH). Enquiries: /admin (enter your name and the `ADMIN_PASSWORD`).
+Needs Node 22.13 or newer and Chrome or Edge (or BROWSER_PATH). Enquiries: /admin (sign in with Google, see `.env.example`).
 
 ## Admin and emails
 
-Every check, enquiry and data request is kept in `/admin`, where the sales team plans calls, adds contacts and notes, and opens the PDF reports. Emails are sent through a small Google Apps Script: see [email-script/SETUP.md](email-script/SETUP.md).
+Every check, enquiry and data request is kept in `/admin`, where the sales team plans calls, adds contacts and notes, sends ready-made WhatsApp and email messages, and opens the PDF reports. The Results page counts checks, enquiries, calls and clients won each month. Emails are sent through a small Google Apps Script: see [email-script/SETUP.md](email-script/SETUP.md).
 
 To put it online on Vercel or a VPS, see [DEPLOY.md](DEPLOY.md). To add it inside the IKF website at www.ikf.co.in/dpdp-check, see [INTEGRATION.md](INTEGRATION.md).
 

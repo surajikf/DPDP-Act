@@ -1,13 +1,16 @@
-import { googleDoneCookie, googleFinish, googleOn, googleStart } from '../../../../lib/admin-auth.js';
+import { googleDoneCookie, googleFinish, googleOn, googleStart, owners } from '../../../../lib/admin-auth.js';
 import { withBase } from '../../../../lib/base.js';
 import { allow, clientIp } from '../../../../lib/http.js';
+import { later } from '../../../../lib/after.js';
+import { accessEmail } from '../../../../lib/mail.js';
+import { queueMail } from '../../../../lib/send.js';
 import { loginPage } from '../../../../lib/admin-view.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
-const refuse = (error, next, status = 403) => new Response(loginPage({ error, next }), { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP } });
+const refuse = (error, next, status = 403, note = '') => new Response(loginPage({ error, note, next }), { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP } });
 function go(location, ...cookies) {
   const headers = new Headers({ Location: location, 'Cache-Control': 'no-store' });
   for (const cookie of cookies) headers.append('Set-Cookie', cookie);
@@ -26,6 +29,9 @@ export async function GET(request) {
   }
   try {
     const result = await googleFinish(request);
+    // Tell the first owner in ADMIN_EMAILS, once for each person.
+    if (result.asked && owners()[0]) later(() => queueMail({ to: owners()[0], ...accessEmail(result.asked) }, { hours: 72 }));
+    if (result.note) return refuse('', result.next, 200, result.note);
     return result.cookie ? go(withBase(result.next), result.cookie, googleDoneCookie(request)) : refuse(result.error, result.next);
   } catch (error) {
     console.error('Google sign-in:', error.message);

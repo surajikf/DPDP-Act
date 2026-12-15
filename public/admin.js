@@ -61,11 +61,20 @@
     });
   });
 
+  // Copy a ready-made message.
+  document.querySelectorAll('[data-copy-text]').forEach((button) => {
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(button.dataset.copyText); button.textContent = 'Copied'; } catch { button.textContent = 'Select the text to copy it'; }
+      setTimeout(() => { button.textContent = 'Copy'; }, 2000);
+    });
+  });
+
   // Warn before leaving with something typed but not saved.
   const edited = new Set();
   document.addEventListener('input', (event) => {
     const form = event.target.form;
-    if (form && form.method === 'post' && !form.hasAttribute('data-login')) edited.add(form);
+    if (form && form.method === 'post') edited.add(form);
   });
   addEventListener('beforeunload', (event) => { if (edited.size) event.preventDefault(); });
 
