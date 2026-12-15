@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { freeReport, FREE_FIXES } from '../lib/checks.js';
+import { fixCount } from '../lib/checks.js';
 import { aboutThem, headingOf, plainDetail } from '../lib/plain.js';
 import { reportHtml } from '../lib/report.js';
 
@@ -14,17 +14,14 @@ const findings = [
   finding('p1', 'pass', 3),
 ];
 
-test('the free report shows only the top fixes and never sends the rest', () => {
-  const free = freeReport(findings);
-  assert.equal(free.shown.length, FREE_FIXES);
-  assert.equal(free.total, 10);
-  assert.equal(free.locked.length, 5);
-  const json = JSON.stringify({ ...free, shown: [] });
-  const leaked = findings.filter((f) => !free.shown.some((s) => s.id === f.id) && f.status !== 'pass')
-    .filter((f) => json.includes(f.fix));
-  assert.deepEqual(leaked, [], 'locked fixes are not in the response');
-  assert.ok(free.findings.find((f) => f.id === 'p1').fix, 'passed checks keep their text');
-  assert.ok(free.manual.every((m) => !('detail' in m)), 'audit details stay locked');
+test('the visitor is told how many things to fix', () => {
+  assert.equal(fixCount(findings), 10);
+});
+
+test('the answer to the form never carries the fixes', async () => {
+  const { readFileSync } = await import('node:fs');
+  const route = readFileSync('app/api/lead/route.js', 'utf8');
+  assert.match(route, /Response\.json\(\{ token, emailed: mailEnabled\(\), total: fixCount\(result\.findings\) \}\)/);
 });
 
 test('the client PDF has every fix, in plain words', () => {

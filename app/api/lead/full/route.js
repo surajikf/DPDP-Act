@@ -6,7 +6,7 @@ import { afterWantsFull } from '../../../../lib/followup.js';
 
 export const runtime = 'nodejs';
 
-// The visitor asked for the complete report: flag the lead as hot for the sales team.
+// The visitor pressed "I need this soon": flag the lead as hot for the sales team.
 export async function POST(request) {
   let body;
   try { body = await readJson(request); } catch { return fail('Invalid request'); }

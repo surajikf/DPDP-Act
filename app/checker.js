@@ -640,8 +640,8 @@ function LockIcon({ big }) {
   );
 }
 
-// Before the visitor leaves their details: the biggest risks in full, the rest blurred behind
-// a lock. Opening the lock shows the form and our phone and email.
+// The biggest risks in full, the rest blurred behind a lock. Opening the lock shows the form
+// and our phone and email. Once the form is sent, the lock turns into "with our team".
 const TEASER_ROWS = [
   ['Consent can be withdrawn as easily as given', 'fail', 'We could not find a simple way for visitors to withdraw consent on the site.'],
   ['Names a Grievance Officer with contact details', 'fail', 'No grievance contact was found in the privacy notice or footer pages.'],
@@ -650,7 +650,7 @@ const TEASER_ROWS = [
   ['Lists the purposes data is collected for', 'review', 'Purposes are described only in general terms on the pages we checked.'],
 ];
 
-function Teaser({ summary, onOpen }) {
+function Teaser({ summary, onOpen, sent }) {
   const { gaps, hidden } = summary;
   const rows = Math.min(5, Math.max(3, hidden));
   const fixed = gaps.filter((g) => g.status === 'fixed').length;
@@ -677,69 +677,79 @@ function Teaser({ summary, onOpen }) {
             </li>
           ))}
         </ul>
-        <div className="vault-cover">
-          <span className="vault-lock" aria-hidden="true"><LockIcon big /></span>
-          <p className="vault-title">
-            {hidden > 0 ? (fixed ? <>{hidden} more issue{hidden === 1 ? ' is' : 's are'} still open</> : <>{hidden} more issue{hidden === 1 ? '' : 's'} and your fix plan</>) : 'Your step-by-step fix plan'}
-          </p>
-          <p className="vault-sub">{fixed && hidden > 0 ? 'Good progress. See the rest of the problems and exactly how to fix each one.' : 'See every problem and what to fix first, step by step.'}</p>
-          <button type="button" onClick={onOpen}>Unlock Full Audit</button>
-        </div>
+        {sent ? (
+          <div className="vault-cover">
+            <span className="vault-lock sent" aria-hidden="true"><TickIcon /></span>
+            <p className="vault-title">{hidden > 0 ? `${hidden} more issue${hidden === 1 ? ' is' : 's are'} with our DPDP team` : 'Your fix plan is with our DPDP team'}</p>
+            <p className="vault-sub">We will explain {hidden > 1 ? 'each one' : 'it'} and what to fix first when we speak.</p>
+          </div>
+        ) : (
+          <div className="vault-cover">
+            <span className="vault-lock" aria-hidden="true"><LockIcon big /></span>
+            <p className="vault-title">
+              {hidden > 0 ? (fixed ? <>{hidden} more issue{hidden === 1 ? ' is' : 's are'} still open</> : <>{hidden} more issue{hidden === 1 ? '' : 's'} and your fix plan</>) : 'Your step-by-step fix plan'}
+            </p>
+            <p className="vault-sub">{fixed && hidden > 0 ? 'Good progress. Our DPDP team will take you through the rest and how to fix each one.' : 'Our DPDP team will take you through every problem and what to fix first.'}</p>
+            <button type="button" onClick={onOpen}>Get My Full Audit</button>
+          </div>
+        )}
       </div>
     </section>
   );
 }
 
-const SEVERITY_LABEL = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low' };
+function TickIcon() {
+  return <svg className="tick-icon" viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>;
+}
 
-function FixPlan({ report, onUnlock }) {
-  const { shown, locked, total, lockedCritical, manual } = report;
+// After the form: we have your enquiry, what happens next, and a way to hurry it up. The fixes
+// themselves are for the call, so they are never sent to the browser.
+function Received({ lead, summary, company, email, phone }) {
+  const [hurry, setHurry] = useState(''); // '' | 'busy' | 'done' | 'failed'
+  const host = (() => { try { return new URL(summary.url).hostname.replace(/^www\./, ''); } catch { return summary.url; } })();
+  const first = lead.name.split(/\s+/)[0];
+
+  // The strongest buying signal we get: the sales team is told straight away.
+  async function hurryUp() {
+    setHurry('busy');
+    try {
+      const response = await post('/api/lead/full', { token: lead.token }, { signal: AbortSignal.timeout(20_000) });
+      setHurry(response.ok ? 'done' : 'failed');
+    } catch { setHurry('failed'); }
+  }
+
   return (
-    <section className="card fixplan">
-      <div className="progress-head">
+    <section className="card received">
+      <div className="received-head">
+        <span className="received-tick" aria-hidden="true"><TickIcon /></span>
         <div>
-          <h2>Your fix plan</h2>
-          <p className="muted small fix-count">Your top {shown.length} of {total} fixes, in the order we would do them</p>
+          <p className="eyebrow-dark">Enquiry received</p>
+          <h2>Thank you, {first}. We have received your enquiry.</h2>
+          <p>Our DPDP team will contact you about <b>{host}</b> {lead.phone ? <>on <b>{lead.phone}</b> or at <b>{lead.email}</b></> : <>at <b>{lead.email}</b></>}.</p>
         </div>
       </div>
-      <div className="fix-meter" aria-hidden="true"><span style={{ width: `${(shown.length / Math.max(1, total)) * 100}%` }} /></div>
 
-      <ol className="fix-list">
-        {shown.map((f, i) => (
-          <li key={f.id} style={{ animationDelay: `${i * 80}ms` }}>
-            <span className="fix-num">{i + 1}</span>
-            <div>
-              <div className="fix-tags">
-                <span className={`fix-when ${f.phase}`}>{f.phase === 'now' ? 'This week · quick win' : 'Next 30 days'}</span>
-                {f.severity && f.status === 'fail' && <span className={`fix-sev ${f.severity}`}>{SEVERITY_LABEL[f.severity] || f.severity}</span>}
-              </div>
-              <b>{f.title}.</b> {f.fix}
-              {f.law && <span className="meta"> {f.law}</span>}
-            </div>
-          </li>
-        ))}
+      <h3>What happens next</h3>
+      <ol className="received-steps">
+        <li className="done"><b>Your results are with us</b><span>Score {summary.score}/100{lead.total > 0 ? `, with ${lead.total} thing${lead.total === 1 ? '' : 's'} to fix` : ''}. There is nothing more to fill in.</span></li>
+        <li><b>We speak with you</b><span>We explain each issue in plain words and answer your questions.</span></li>
+        <li><b>You get your complete audit</b><span>Every fix in order, and a plan to be ready before 13 May 2027.</span></li>
       </ol>
+      {lead.emailed && <p className="received-mail">We are also emailing your score to {lead.email}. Check your spam folder if it is not there in a few minutes.</p>}
 
-      {(locked.length > 0 || manual.length > 0) && (
-        <div className="vault">
-          <ol className="vault-rows" aria-hidden="true" start={shown.length + 1}>
-            {locked.slice(0, 4).map((f) => (
-              <li key={f.id}><b>{f.title}</b><span className="ghost-line" /><span className="ghost-line short" /></li>
-            ))}
-            {manual.slice(0, 2).map((m) => (
-              <li key={m.title}><b>Internal audit: {m.title}</b><span className="ghost-line" /></li>
-            ))}
-          </ol>
-          <div className="vault-cover">
-            <span className="vault-lock" aria-hidden="true"><LockIcon big /></span>
-            <p className="vault-title">
-              {locked.length > 0 ? <>{locked.length} more fix{locked.length === 1 ? '' : 'es'} in your complete report</> : 'Your complete report'}
-            </p>
-            <p className="vault-sub">{lockedCritical > 0 ? `Including ${lockedCritical} high-priority, ` : 'With '}a {manual.length}-point internal audit and a roadmap to 13 May 2027. Our team prepares it for your site.</p>
-            <button type="button" onClick={onUnlock}>Ask for the complete report</button>
-          </div>
-        </div>
-      )}
+      <div className="hurry" aria-live="polite">
+        {hurry === 'done' ? <p className="hurry-done"><b>Done.</b> We have told our team that you need this soon.</p> : (
+          <>
+            <p><b>Need it soon?</b> {hurry === 'failed' ? 'We could not send that just now. Please call us instead.' : 'Tell our team, or talk to us now.'}</p>
+            <div className="talk-actions">
+              <button type="button" disabled={hurry === 'busy'} onClick={hurryUp}>{hurry === 'busy' ? 'Sending…' : 'I need this soon'}</button>
+              <a className="button ghost" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>Call {phone}</a>
+            </div>
+          </>
+        )}
+        {hurry === 'done' && <div className="talk-actions"><a className="button ghost" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>Call {phone}</a></div>}
+      </div>
+      <p className="small muted received-foot">Typed something wrong? Write to <a href={`mailto:${email}?subject=${encodeURIComponent(`DPDP audit for ${host}`)}`}>{email}</a> and the {company} team will correct it.</p>
     </section>
   );
 }
@@ -845,50 +855,6 @@ function ReviewForm({ url, reason, seen, company, phone }) {
   );
 }
 
-function ContactModal({ open, onClose, company, email, phone, summary, report }) {
-  const dialog = useRef(null);
-  useDialog(dialog, open, onClose);
-  if (!open) return null;
-
-  const host = (() => { try { return new URL(summary.url).hostname; } catch { return summary.url; } })();
-  const subject = `Complete DPDP report for ${host}`;
-  const body = `Hello ${company} team,\n\nPlease share the complete DPDP report and fix plan for ${host}.\nFree check: grade ${summary.grade}, score ${summary.score}/100, ${summary.counts.fail} failed checks.\n\nThank you`;
-  const items = [
-    `All ${report.total} fixes with step-by-step instructions`,
-    'A priority roadmap to the 13 May 2027 deadline',
-    `A ${report.manual.length}-point internal audit, from breach response to vendor contracts`,
-    'An expert review of your privacy notice, consent banner and forms',
-  ];
-
-  return createPortal(
-    <div className="modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="modal-title">
-        <button type="button" className="modal-close" onClick={onClose} aria-label="Close">×</button>
-        <div className="modal-head">
-          <span className="modal-lock"><LockIcon big /></span>
-          <div>
-            <p className="eyebrow-dark">Complete DPDP report</p>
-            <h2 id="modal-title">Get the full plan for {host}</h2>
-          </div>
-        </div>
-        <div className="modal-progress">
-          <div><span style={{ width: `${(report.shown.length / Math.max(1, report.total)) * 100}%` }} /></div>
-          <p>You have seen <b>{report.shown.length} of {report.total}</b> fixes. The complete report covers the rest{report.lockedCritical ? `, including ${report.lockedCritical} high-priority ones` : ''}.</p>
-        </div>
-        <h3>Your complete report includes</h3>
-        <ul className="modal-list">{items.map((t) => <li key={t}>{t}</li>)}</ul>
-        <p className="modal-note">Our DPDP team already has your check results, so there is nothing to fill in. Call or email and we will send the complete report and walk you through it.</p>
-        <div className="modal-actions">
-          <a className="button" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>Call {phone}</a>
-          <a className="button light" href={`mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}>Email us</a>
-        </div>
-        <p className="muted small modal-foot">Or write to <a href={`mailto:${email}`}>{email}</a></p>
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
 export default function Checker({ company, email, phone, emails = false, site = '' }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -899,10 +865,8 @@ export default function Checker({ company, email, phone, emails = false, site = 
   const [summary, setSummary] = useState(null);
   const [report, setReport] = useState(null);
   const [gate, setGate] = useState(false); // the visitor opened the lock
-  const [modal, setModal] = useState(false);
   const [review, setReview] = useState(null); // { url, reason, seen, when } when a check failed
   const [codeFor, setCodeFor] = useState(''); // email a one-time code was sent to
-  const askedFull = useRef(false);
   const urlInput = useRef(null);
   const unlockForm = useRef(null);
 
@@ -916,20 +880,10 @@ export default function Checker({ company, email, phone, emails = false, site = 
     form?.querySelector('input[name=authorised]')?.focus({ preventScroll: true });
   }, [site]);
 
-  // Opening the pop-up tells the sales team this visitor wants the complete report.
-  const openFull = useCallback(() => {
-    setModal(true);
-    if (report && !askedFull.current) {
-      askedFull.current = true;
-      post('/api/lead/full', { token: report.token }).catch(() => {});
-    }
-  }, [report]);
-  const closeFull = useCallback(() => setModal(false), []);
-
-  // Take the visitor to what just changed: the live audit, the result, the fix plan or an error.
+  // Take the visitor to what just changed: the live audit, the result, the confirmation or an error.
   useEffect(() => {
     const target = error ? (summary ? 'form.unlock' : 'form.scan-form')
-      : report ? '.fixplan'
+      : report ? '.received'
         : summary ? '.result'
           : busy === 'scan' ? '.live-audit' : '';
     if (!target) return undefined;
@@ -989,7 +943,7 @@ export default function Checker({ company, email, phone, emails = false, site = 
         setCodeFor(emailGiven);
         setTimeout(() => formEl.querySelector('input[name=code]')?.focus(), 50);
       } else {
-        setReport({ ...data, email: emailGiven });
+        setReport({ ...data, name: String(form.get('name') || '').trim(), email: emailGiven, phone: String(form.get('phone') || '').trim() });
       }
     } catch (e) {
       setError(messageFor(e));
@@ -1024,18 +978,19 @@ export default function Checker({ company, email, phone, emails = false, site = 
 
       {summary && <Summary summary={summary} />}
 
-      {summary && !report && <Teaser summary={summary} onOpen={openGate} />}
+      {summary && <Teaser summary={summary} onOpen={openGate} sent={Boolean(report)} />}
 
       {summary && !report && gate && (
         <form ref={unlockForm} onSubmit={unlock} className="card unlock">
           <h2>Get Your Complete DPDP Audit</h2>
+          <p className="unlock-sub">Share your details and our DPDP team will contact you with:</p>
           <ul className="gets">
-            <li>Your top 5 fixes, step by step, in the order we would do them</li>
-            <li>What each fix means for you under the DPDP Act</li>
+            <li>Every issue we found, explained in plain words</li>
+            <li>What to fix first, step by step, before 13 May 2027</li>
             <li>A virtual consultation with our DPDP team</li>
           </ul>
           {error && <p className="error" role="alert">{error}</p>}
-          <p className="small muted">We use these details to send your plan and to follow up about it. See our <a href={withBase('/privacy')} target="_blank">Privacy Policy</a>.</p>
+          <p className="small muted">We use these details to prepare your audit and contact you about it. See our <a href={withBase('/privacy')} target="_blank">Privacy Policy</a>.</p>
           <div className="two">
             <label>Name<input name="name" required maxLength={100} autoComplete="name" /></label>
             <label>Work email<input name="email" type="email" required maxLength={200} autoComplete="email" /></label>
@@ -1051,7 +1006,7 @@ export default function Checker({ company, email, phone, emails = false, site = 
               <button type="button" className="linklike" disabled={busy === 'lead'} onClick={() => unlock(null, { resend: true })}>Send a new code</button>
             </div>
           )}
-          <button disabled={busy === 'lead'}>{busy === 'lead' ? 'Preparing…' : codeFor ? 'Confirm and submit' : 'Submit'}</button>
+          <button disabled={busy === 'lead'}>{busy === 'lead' ? 'Sending…' : codeFor ? 'Confirm and submit' : 'Submit'}</button>
           <div className="talk">
             <p>Prefer to talk to our DPDP team now?</p>
             <div className="talk-actions">
@@ -1062,29 +1017,7 @@ export default function Checker({ company, email, phone, emails = false, site = 
         </form>
       )}
 
-
-      {report && (
-        <>
-          {report.emailed && <p className="note-ok emailed" role="status">We are emailing a copy of your summary to <b>{report.email}</b>. Check your spam folder if it is not there in a few minutes.</p>}
-          <FixPlan report={report} onUnlock={openFull} />
-
-
-          <section className="card cta">
-            <h2>Want {company} to handle it?</h2>
-            <ol className="next-steps">
-              <li><b>Get in touch.</b> We already have your results, so there is nothing more to fill in.</li>
-              <li><b>Agree the plan.</b> We walk you through the complete report and agree what to fix, and when.</li>
-              <li><b>We fix it.</b> Notice, consent, forms and the internal audit, usually in {FIX_WEEKS[0]}–{FIX_WEEKS[1]} weeks.</li>
-            </ol>
-            <p className="small">{Date.now() > START_BY.getTime() ? 'Starting now keeps you on track for 13 May 2027.' : `Starting by ${dateText(START_BY)} leaves comfortable time before 13 May 2027.`}</p>
-            <div className="cta-actions">
-              <button type="button" className="button light" onClick={openFull}>Get the complete report</button>
-              <a className="button outline-light" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>Call {phone}</a>
-            </div>
-          </section>
-          <ContactModal open={modal} onClose={closeFull} company={company} email={email} phone={phone} summary={summary} report={report} />
-        </>
-      )}
+      {report && <Received lead={report} summary={summary} company={company} email={email} phone={phone} />}
     </>
   );
 }

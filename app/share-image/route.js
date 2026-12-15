@@ -13,7 +13,7 @@ export function GET() {
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           <div style={{ display: 'flex', fontSize: 76, fontWeight: 800, lineHeight: 1.1 }}>Is your website ready for</div>
           <div style={{ display: 'flex', fontSize: 76, fontWeight: 800, lineHeight: 1.1, color: '#fecb1a' }}>India&apos;s DPDP Act?</div>
-          <div style={{ display: 'flex', fontSize: 32, marginTop: 24, color: '#e6e1ff' }}>Score, top risks and a fix plan in about two minutes.</div>
+          <div style={{ display: 'flex', fontSize: 32, marginTop: 24, color: '#e6e1ff' }}>Your score and biggest risks in about two minutes.</div>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', fontSize: 28, color: '#e6e1ff' }}>
           <div style={{ display: 'flex', fontSize: 40, fontWeight: 800, color: '#fff' }}>IKF</div>

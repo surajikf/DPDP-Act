@@ -60,18 +60,21 @@ test('a hot lead gets their summary, sales gets an alert, and a recheck is booke
   assert.equal(await db.mailScheduled(), 1);
 });
 
-test('a cool lead without marketing consent gets only their summary', async () => {
+test('every enquiry reaches sales, and no recheck is booked without marketing consent', async () => {
   received.length = 0;
   await afterReport({ id: 2, name: 'Ravi', email: 'ravi@example.in', phone: '', marketing: false, url: result.finalUrl, score: 88, result: { ...result, score: 88, grade: 'A' } });
   await flush();
-  assert.deepEqual(mails().map((m) => m.to), ['ravi@example.in']);
+  assert.deepEqual(mails().map((m) => m.to), ['ravi@example.in', '']);
+  assert.match(mails()[0].html, /We have received your enquiry/);
+  assert.match(mails()[1].subject, /^New enquiry: example\.in · Ravi/);
+  assert.equal(await db.mailScheduled(), 1, 'still only the first lead');
 });
 
-test('opening the full-report pop-up alerts sales', async () => {
+test('pressing "I need this soon" alerts sales', async () => {
   received.length = 0;
   await afterWantsFull({ id: 3, name: 'Meera', email: 'm@example.in', phone: '', url: result.finalUrl, score: 60, result: JSON.stringify(result) });
   await flush();
-  assert.match(mails()[0].html, /Asked for the complete report/);
+  assert.match(mails()[0].html, /Asked for the complete report, and needs it soon/);
 });
 
 test('a failed check becomes a hot review lead', async () => {
@@ -91,7 +94,7 @@ test('a failing email stays queued for a retry', async () => {
   refuseMail = true;
   await afterReport({ id: 5, name: 'Dev', email: 'd@example.in', phone: '', marketing: false, url: result.finalUrl, score: 80, result });
   await flush();
-  assert.equal(await db.mailFailing(), 1);
+  assert.equal(await db.mailFailing(), 2, 'the visitor and the sales team');
   assert.equal((await db.dueMail()).length, 0, 'not retried straight away');
   refuseMail = false;
 });
