@@ -10,7 +10,7 @@ registerHooks({ resolve: (name, context, next) => next(name === 'next/server' ? 
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dpdp-admin-'));
 Object.assign(process.env, { GOOGLE_CLIENT_ID: 'client-1', GOOGLE_CLIENT_SECRET: 'secret-1', ADMIN_EMAILS: 'asha@gmail.test, priya@gmail.test, @ikf.test' });
-for (const key of ['SUPABASE_DB_URL', 'TURSO_DATABASE_URL', 'SHEET_WEBHOOK_URL', 'MAIL_WEBHOOK_URL', 'CLIENT_IP_HEADER']) delete process.env[key];
+for (const key of ['SUPABASE_DB_URL', 'TURSO_DATABASE_URL', 'SHEET_WEBHOOK_URL', 'MAIL_WEBHOOK_URL', 'CLIENT_IP_HEADER', 'INSTANTLY_API_KEY']) delete process.env[key];
 
 const { safeNext } = await import('../lib/admin-auth.js');
 const { istStamp, istText } = await import('../lib/dates.js');
@@ -505,9 +505,8 @@ test('the results on the websites page count each month', async () => {
 test('the menu groups the DPDP pages, and keeps Team for owners', async () => {
   const { page } = await import('../lib/admin-view.js');
   const nav = (owner) => page('x', 'today', { owner, user: 'A' }, '').match(/<nav[\s\S]*<\/nav>/)[0];
-  const [dpdp, cold] = nav(true).split('class="group bare"');
+  const [, dpdp, cold] = nav(true).split('class="parent"');
   assert.match(dpdp, /DPDP<[\s\S]*Follow-ups[\s\S]*Websites[\s\S]*view=add[\s\S]*Data requests/);
-  assert.match(cold, /Cold Emails [\s\S]*Soon[\s\S]*class="alone"[\s\S]*Team/);
-  assert.doesNotMatch(cold, /<button/, 'a parent without pages has nothing to open');
+  assert.match(cold, /Cold Emails<[\s\S]*Leads[\s\S]*class="alone"[\s\S]*Team/);
   assert.doesNotMatch(nav(false), /Team/);
 });

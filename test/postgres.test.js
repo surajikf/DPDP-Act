@@ -89,3 +89,19 @@ test('a scan save that answers too late but went through is not a failure', asyn
   const scanId = await db.saveScan(result);
   assert.deepEqual(await db.getScan(scanId), result);
 });
+
+test('cold email leads are saved, changed, listed and removed', async () => {
+  await db.insertCold({ email: 'ravi@shop.test', name: 'Ravi', status: 'new', remote: 1, replied: new Date().toISOString() });
+  await db.insertCold({ email: 'ravi@shop.test', name: 'Twice', status: 'new' });
+  await db.updateCold('ravi@shop.test', { status: 'won', value: 2_000_000_000, push: 1 });
+  const [l] = await db.coldIndex();
+  assert.deepEqual([l.name, l.status, l.value, l.push, l.remote], ['Ravi', 'won', 2_000_000_000, 1, 1]);
+  await db.saveColdState({ synced: 'x' });
+  await db.saveColdState({ synced: 'y' });
+  assert.deepEqual(await db.coldState(), { synced: 'y' });
+  await db.removeCold('ravi@shop.test');
+  assert.equal(await db.getCold('ravi@shop.test'), undefined);
+  assert.deepEqual((await db.coldIndex(true)).map((r) => [r.email, r.name]), [['ravi@shop.test', '']]);
+  const { rows } = await pg.query("SELECT relrowsecurity FROM pg_class WHERE relname IN ('cold_leads','cold_state')");
+  assert.ok(rows.length === 2 && rows.every((r) => r.relrowsecurity));
+});

@@ -1,15 +1,19 @@
-import { accessOf, addContact, addNote, decideAccess, deleteContact, deleteLead, deleteNote, deleteNotesFor, deleteRequest, deleteSite, finishRequest, getLead, getScan, listRequests, listTeam, mailFailing, mailsForLead, notesFor, purgeOld, saveFollowup, siteKey, storageWarning, updateContact, updateLead, updateNote } from '../../lib/db.js';
-import { sendAfter } from '../../lib/after.js';
+import { accessOf, addContact, addNote, decideAccess, deleteContact, deleteLead, deleteNote, deleteNotesFor, deleteRequest, coldState, deleteSite, finishRequest, getLead, getScan, getCold, listRequests, listTeam, mailFailing, mailsForLead, notesFor, purgeOld, removeCold, saveFollowup, siteKey, storageWarning, updateCold, updateContact, updateLead, updateNote } from '../../lib/db.js';
+import { later, sendAfter } from '../../lib/after.js';
 import { mailEnabled } from '../../lib/send.js';
 import { clean, escapeHtml as e, isEmail } from '../../lib/http.js';
 import { currentUser, googleOn, safeNext, sameOrigin, signOutCookie } from '../../lib/admin-auth.js';
 import { dayText, istDay, istStamp } from '../../lib/dates.js';
 import { afterCall, callLine, loadSites, monthlyResults, OUTCOMES, STATUSES, statusLine } from '../../lib/pipeline.js';
 import { addPage, chosenWebsites, confirmPage, loginPage, menuCounts, messagePage, requestsPage, sitePage, teamPage, todayPage, websitesPage } from '../../lib/admin-view.js';
+import { coldLink, chosenLeads, leadPage, leadsPage, rupees } from '../../lib/cold-view.js';
+import { afterContact, COLD, COLD_OUTCOMES, coldNext, coldWaiting, conversation, loadCold, pushStatus, syncCold, syncDue } from '../../lib/cold.js';
+import { instantlyOn } from '../../lib/instantly.js';
 import { withBase } from '../../lib/base.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 // Nothing from other websites may run here, and these pages may not be put inside others.
 // Pictures are allowed because the copies of sent emails show the IKF logo.
@@ -44,6 +48,12 @@ const WEBSITE_COLUMNS = [
   ['Status', ({ s }) => STATUSES[s.status]], ['Next call', ({ s }) => s.nextCall], ['Looked after by', ({ s }) => s.owner], ['What to do', ({ s }) => s.next.why],
 ];
 
+const LEAD_COLUMNS = [
+  ['Name', (l) => l.name], ['Company', (l) => l.company], ['Role', (l) => l.role], ['Email', (l) => l.email], ['Phone', (l) => l.phone], ['Website', (l) => l.host],
+  ['Service', (l) => l.service], ['Campaign', (l) => l.campaign], ['Last reply', (l) => istStamp(l.replied)], ['What they wrote', (l) => l.reply_text],
+  ['Status', (l) => COLD[l.status].label], ['Next call or meeting', (l) => l.next_call], ['Looked after by', (l) => l.owner], ['Deal value', (l) => l.value || ''], ['What to do', (l) => l.next.why],
+];
+
 // ---------- Pages ----------
 
 // Only shown when something needs attention.
@@ -73,16 +83,38 @@ async function showSite(sites, host, ctx, status = 200) {
   return html(sitePage({ site, result, notes, mails: mails.flat(), owners, ctx }), status);
 }
 
+// Notes about a lead are kept under this name, apart from the notes about websites.
+const noteKey = (email) => `cold:${email}`;
+async function showLeads(cold, query, ctx) {
+  let state = await coldState();
+  if (instantlyOn() && !state.synced && !state.error) {
+    state = await syncCold(); // the very first time there is nothing to show yet
+    cold = await loadCold();
+    ctx.counts.cold = coldWaiting(cold);
+  } else if (await syncDue(state)) later(syncCold);
+  return html(leadsPage({ leads: cold, state, on: instantlyOn(), query, ctx }));
+}
+async function showLead(email, { sites, cold, ctx }, status = 200) {
+  const kept = await getCold(email);
+  if (!kept) return html(messagePage('That lead is not here', 'It may have been deleted, or the address has a typing mistake.', ctx), 404);
+  const [talk, notes] = await Promise.all([conversation(kept), notesFor(noteKey(email))]);
+  const lead = { ...kept, status: COLD[kept.status] ? kept.status : 'new', next: coldNext(kept), ...(talk.phone && { phone: talk.phone, phone_from: 'email' }) };
+  const owners = [...new Set([ctx.user, ...cold.map((l) => l.owner), ...sites.map((s) => s.owner)].filter(Boolean))].sort();
+  return html(leadPage({ lead, talk, notes, site: sites.find((s) => s.host === lead.host), owners, ctx }), status);
+}
+
 const ownersOnly = (ctx) => messagePage('Only the owner can do that', 'Ask the owner to approve people or delete things. Nothing was changed.', ctx);
 
 async function show(request, { name: user, owner }) {
   await purgeOld();
   const query = new URL(request.url).searchParams;
   const view = query.get('view');
-  const [sites, requests, team] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : []]);
-  const ctx = { user, owner, counts: menuCounts(sites, requests, team), ok: query.get('ok') };
+  const [sites, requests, team, cold] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : [], loadCold()]);
+  const ctx = { user, owner, counts: menuCounts(sites, requests, team, coldWaiting(cold)), ok: query.get('ok') };
+  if (view === 'cold') return query.get('format') === 'csv' ? csvFile('leads', LEAD_COLUMNS, chosenLeads(cold, query, user).list) : showLeads(cold, query, ctx);
+  if (query.get('lead')) return showLead(clean(query.get('lead'), 200).toLowerCase(), { sites, cold, ctx });
   if (query.get('format') === 'csv') return csvFile('websites', WEBSITE_COLUMNS, personLines(chosenWebsites(sites, query, user).list));
-  if (view === 'requests') return html(requestsPage({ requests, sites, ctx }));
+  if (view === 'requests') return html(requestsPage({ requests, sites, cold, ctx }));
   if (view === 'team') return owner ? html(teamPage({ team, ctx })) : html(ownersOnly(ctx), 403);
   if (query.get('site')) return showSite(sites, query.get('site'), ctx);
   if (view === 'websites') return html(websitesPage({ sites, months: await monthlyResults(), query, ctx }));
@@ -100,11 +132,12 @@ class Refused extends Error {
   constructor(form, message) { super(message); this.form = form; }
 }
 
+const PHONE = /^\+?[\d\s()-]{7,20}$/;
 function person(form, id, emailNeeded) {
   const p = { name: clean(form.get('name'), 100), role: clean(form.get('role'), 60), email: clean(form.get('email'), 200), phone: clean(form.get('phone'), 20) };
   if (!p.name) throw new Refused(id, 'Enter a name.');
   if ((p.email || emailNeeded) && !isEmail(p.email)) throw new Refused(id, 'Enter a valid email address.');
-  if (p.phone && !/^\+?[\d\s()-]{7,20}$/.test(p.phone)) throw new Refused(id, 'Enter a valid phone number, such as +91 98765 43210.');
+  if (p.phone && !PHONE.test(p.phone)) throw new Refused(id, 'Enter a valid phone number, such as +91 98765 43210.');
   if (!p.email && !p.phone) throw new Refused(id, 'Enter a phone number or an email address.');
   return p;
 }
@@ -201,6 +234,68 @@ const OTHER_CHANGES = {
   async 'request-delete'({ id }) { await deleteRequest(id); return '/admin?view=requests&ok=deleted-request'; },
 };
 
+// Changes to a cold email lead. Each gets the lead and returns the address to show next.
+const onLead = (email, ok) => `/admin?lead=${encodeURIComponent(email)}&ok=${ok}`;
+// Saves the work on a lead and tells Instantly when the status is a different one there.
+async function saveLeadWork(l, changes) {
+  const status = changes.status ?? l.status;
+  const moved = COLD[status].remote !== COLD[l.status].remote;
+  await updateCold(l.email, { ...changes, ...(status !== l.status && { updated: new Date().toISOString() }), ...(moved && { push: 1 }) });
+  return !moved || pushStatus({ ...l, status });
+}
+const LEAD_CHANGES = {
+  async 'cold-call'({ form, user, lead: l }) {
+    const note = clean(form.get('note'), 1000);
+    const outcome = String(form.get('outcome'));
+    if (outcome === 'note') {
+      if (!note) throw new Refused('cold-call', 'Write a note first.');
+      await addNote(noteKey(l.email), note, { author: user });
+      return onLead(l.email, 'note');
+    }
+    if (!Object.hasOwn(COLD_OUTCOMES, outcome)) throw new Refused('cold-call', 'Choose how it went.');
+    const day = callDay(form, 'cold-call');
+    if (COLD_OUTCOMES[outcome].date && !day) throw new Refused('cold-call', 'Choose the meeting date first.');
+    const after = afterContact(outcome, l.status, day);
+    const told = await saveLeadWork(l, { status: after.status, next_call: after.nextCall, owner: l.owner || user, touched: new Date().toISOString() });
+    if (note) await addNote(noteKey(l.email), note, { author: user });
+    await addNote(noteKey(l.email), `Result: ${COLD_OUTCOMES[outcome].label}.${after.nextCall ? ` ${outcome === 'meeting' ? 'Meeting' : 'Next call'} ${dayText(after.nextCall)}.` : ''}`, { author: user, kind: 'log' });
+    return onLead(l.email, told ? 'call' : 'later');
+  },
+  async 'cold-edit'({ form, user, lead: l }) {
+    const status = String(form.get('status'));
+    if (!Object.hasOwn(COLD, status)) throw new Refused('cold-edit', 'Choose a status.');
+    const day = callDay(form, 'cold-edit', l.next_call);
+    const owner = clean(form.get('owner'), 40).replace(/\s+/g, ' ');
+    const typedValue = clean(form.get('value'), 16).replace(/[₹,\s]/g, '');
+    if (typedValue && !(/^\d{1,10}$/.test(typedValue) && Number(typedValue) <= 2_000_000_000)) throw new Refused('cold-edit', 'Enter the value in numbers only, such as 150000.');
+    const value = Number(typedValue) || null;
+    const told = await saveLeadWork(l, { status, next_call: day, owner, value });
+    const changes = [
+      status !== l.status && `Status: ${COLD[l.status].label} to ${COLD[status].label}.`,
+      day !== l.next_call && (day ? `Next call or meeting ${dayText(day)}.` : 'Next call removed.'),
+      owner !== l.owner && (owner ? `Looked after by ${owner}.` : 'Nobody looks after this lead now.'),
+      value !== (l.value || null) && (value ? `Deal value ${rupees(value)}.` : 'Deal value removed.'),
+    ].filter(Boolean);
+    if (changes.length) await addNote(noteKey(l.email), changes.join(' '), { author: user, kind: 'log' });
+    return onLead(l.email, told ? 'followup' : 'later');
+  },
+  async 'cold-person'({ form, lead: l }) {
+    const p = { name: clean(form.get('name'), 100), phone: clean(form.get('phone'), 20), role: clean(form.get('role'), 100), company: clean(form.get('company'), 160) };
+    if (!p.name) throw new Refused('cold-person', 'Enter a name.');
+    if (p.phone && !PHONE.test(p.phone)) throw new Refused('cold-person', 'Enter a valid phone number, such as +91 98765 43210.');
+    await updateCold(l.email, { ...p, phone_from: 'team' });
+    return onLead(l.email, 'contact');
+  },
+  async 'cold-note-edit'({ form, lead: l, id }) {
+    const note = clean(form.get('note'), 1000);
+    if (!note) throw new Refused(`note-${id}`, 'Write something in the note.');
+    await updateNote(id, noteKey(l.email), note);
+    return onLead(l.email, 'note');
+  },
+  async 'cold-note-delete'({ lead: l, id }) { await deleteNote(id, noteKey(l.email)); return onLead(l.email, 'deleted-note'); },
+  async 'cold-delete'({ lead: l }) { await removeCold(l.email); return '/admin?view=cold&ok=deleted-cold'; },
+};
+
 // Only for owners. Owners themselves come from ADMIN_EMAILS and cannot be changed here.
 const TEAM_CHANGES = { 'team-approve': ['approved', 'approved'], 'team-remove': ['refused', 'removed'] };
 async function changeTeam(kind, form, user) {
@@ -211,12 +306,14 @@ async function changeTeam(kind, form, user) {
   return `/admin?view=team&ok=${ok}`;
 }
 
+const refusal = (error, form) => ({ form: error.form, message: error.message, values: Object.fromEntries([...form].map(([k, v]) => [k, String(v)])) });
+
 async function change(form, { name: user, owner }) {
   const kind = String(form.get('kind'));
   const id = Number(form.get('id'));
   const host = siteKey(clean(form.get('host'), 200));
-  const [sites, requests, team] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : []]);
-  const ctx = { user, owner, counts: menuCounts(sites, requests, team) };
+  const [sites, requests, team, cold] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : [], loadCold()]);
+  const ctx = { user, owner, counts: menuCounts(sites, requests, team, coldWaiting(cold)) };
   const site = sites.find((s) => s.host === host);
   const gone = () => html(messagePage('That is not here any more', 'Someone may have deleted it. Nothing was changed.', ctx), 404);
 
@@ -226,6 +323,20 @@ async function change(form, { name: user, owner }) {
     return next ? go(next) : gone();
   }
   if (kind.endsWith('-delete') && !owner) return html(ownersOnly(ctx), 403);
+  if (kind === 'cold-sync') {
+    const state = await syncCold();
+    return go(`/admin?view=cold${state && !state.error ? '&ok=synced' : ''}`);
+  }
+  if (Object.hasOwn(LEAD_CHANGES, kind)) {
+    const email = clean(form.get('email'), 200).toLowerCase();
+    const lead = await getCold(email);
+    if (!lead || (kind.startsWith('cold-note-') && !(Number.isSafeInteger(id) && id > 0))) return gone();
+    if (kind.endsWith('-delete') && form.get('sure') !== '1') return html(confirmPage(form, `/admin?lead=${encodeURIComponent(email)}`, ctx));
+    try { return go(await LEAD_CHANGES[kind]({ form, user, lead, id })); } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      return showLead(email, { sites, cold, ctx: { ...ctx, bad: refusal(error, form) } }, 422);
+    }
+  }
   const task = Object.hasOwn(SITE_CHANGES, kind) ? SITE_CHANGES[kind] : Object.hasOwn(OTHER_CHANGES, kind) ? OTHER_CHANGES[kind] : null;
   if (!task) return html(messagePage('We did not understand that', 'Please go back and try again. Nothing was changed.', ctx), 400);
   if (Object.hasOwn(SITE_CHANGES, kind) && !site) return gone();
@@ -237,7 +348,7 @@ async function change(form, { name: user, owner }) {
     return next ? go(next) : gone();
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
-    const bad = { form: error.form, message: error.message, values: Object.fromEntries([...form].map(([k, v]) => [k, String(v)])) };
+    const bad = refusal(error, form);
     if (site && error.form !== 'site-new') return showSite(sites, site.host, { ...ctx, bad }, 422);
     return html(addPage({ ctx: { ...ctx, bad: { ...bad, form: 'site-new' } } }), 422);
   }
