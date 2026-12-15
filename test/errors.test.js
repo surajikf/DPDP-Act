@@ -26,3 +26,11 @@ test('bad addresses give plain messages', async () => {
   await quiet(() => assert.rejects(resolvePublic('no-such-site.invalid', 443),
     (error) => error.visitor === true && !/getaddrinfo|E[A-Z_]{4,}/.test(error.message)));
 });
+
+test('form requests must be JSON and not too large', async () => {
+  const { readJson } = await import('../lib/http.js');
+  const send = (type, body) => readJson(new Request('http://x.test/api/lead', { method: 'POST', headers: { 'content-type': type }, body }));
+  assert.deepEqual(await send('application/json; charset=utf-8', '{"a":1}'), { a: 1 });
+  await assert.rejects(send('text/plain', '{"a":1}'), /JSON/, 'other websites can send this without asking');
+  await assert.rejects(send('application/json', JSON.stringify({ a: 'x'.repeat(10_001) })), /too large/);
+});

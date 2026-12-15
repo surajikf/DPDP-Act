@@ -22,13 +22,16 @@ main { max-width: 860px; margin: 0 auto; padding: 0 16px 24px; }
 .header-links { display: flex; align-items: center; gap: 18px; font-size: 14px; }
 .header-links a { color: #fff; text-decoration: none; }
 .header-call { background: var(--gradient); padding: 9px 18px; border-radius: 99px; font-weight: 600; box-shadow: 0 0 0 1px rgba(255, 255, 255, .15) inset; }
-@media (max-width: 640px) { .logo span, .header-site { display: none; } }
+@media (max-width: 640px) { .logo span, .header-links .header-site { display: none; } }
 .site-footer { background: var(--night); color: #c9c4ea; font-size: 13px; padding: 32px 0 24px; margin-top: 40px; }
 .site-footer a { color: #fff; }
 .footer-top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .footer-top img { height: 36px; width: auto; }
 .footer-top p { margin: 0; color: #fff; font-weight: 600; }
 .footer-note { max-width: 760px; }
+.footer-admin { margin: 4px 0 0; font-size: 12px; }
+.site-footer .footer-admin a { display: inline-block; padding: 5px 0; color: #c9c4ea; }
+.site-footer .footer-admin a:hover { color: #fff; }
 
 h1 { line-height: 1.15; font-size: clamp(30px, 5vw, 46px); margin: 8px 0 14px; font-weight: 700; letter-spacing: -.01em; }
 h2 { line-height: 1.25; margin: 0 0 12px; font-size: 21px; font-weight: 700; }
