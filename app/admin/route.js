@@ -73,7 +73,7 @@ async function showSite(sites, host, ctx, status = 200) {
   return html(sitePage({ site, result, notes, mails: mails.flat(), owners, ctx }), status);
 }
 
-const ownersOnly = (ctx) => messagePage('Only the owner can do that', 'Ask the owner to approve or remove people. Nothing was changed.', ctx);
+const ownersOnly = (ctx) => messagePage('Only the owner can do that', 'Ask the owner to approve people or delete things. Nothing was changed.', ctx);
 
 async function show(request, { name: user, owner }) {
   await purgeOld();
@@ -151,7 +151,7 @@ const SITE_CHANGES = {
   },
   async 'note-edit'({ form, site, id }) {
     const note = clean(form.get('note'), 1000);
-    if (!note) throw new Refused(`note-${id}`, 'Write something, or delete the note instead.');
+    if (!note) throw new Refused(`note-${id}`, 'Write something in the note.');
     await updateNote(id, site.host, note);
     return onSite(site.host, 'note');
   },
@@ -225,6 +225,7 @@ async function change(form, { name: user, owner }) {
     const next = await changeTeam(kind, form, user);
     return next ? go(next) : gone();
   }
+  if (kind.endsWith('-delete') && !owner) return html(ownersOnly(ctx), 403);
   const task = Object.hasOwn(SITE_CHANGES, kind) ? SITE_CHANGES[kind] : Object.hasOwn(OTHER_CHANGES, kind) ? OTHER_CHANGES[kind] : null;
   if (!task) return html(messagePage('We did not understand that', 'Please go back and try again. Nothing was changed.', ctx), 400);
   if (Object.hasOwn(SITE_CHANGES, kind) && !site) return gone();

@@ -411,6 +411,22 @@ test('new people wait until an owner approves them', async () => {
   await tryAs({ email: 'friend@gmail.test' });
   assert.equal((await asNeha({ kind: 'team-approve', email: 'friend@gmail.test' })).status, 403);
   assert.equal(await db.accessOf('friend@gmail.test'), 'waiting');
+  // Only owners can delete: nobody else sees the button, and the server refuses.
+  await db.addContact({ host: 'keep.test', name: 'Kiran', role: '', email: 'k@keep.test', phone: '', author: 'Neha' });
+  await db.addNote('keep.test', 'Called once.', { author: 'Neha' });
+  await db.saveRequest({ email: 'k@keep.test', type: 'access', message: '' });
+  const kept = (await db.listContacts()).find((c) => c.host === 'keep.test').id;
+  for (const path of ['/admin?site=keep.test', '/admin?view=requests']) {
+    assert.ok((await see(path)).includes('-delete"'), `owner: ${path}`);
+    const hers = await (await open(cookie, path)).text();
+    assert.ok(hers.includes('keep.test') && !hers.includes('-delete"'), `team: ${path}`);
+  }
+  for (const kind of ['site-delete', 'contact-delete', 'note-delete', 'lead-delete', 'request-delete']) {
+    assert.equal((await asNeha({ kind, host: 'keep.test', id: String(kept), sure: '1' })).status, 403, kind);
+  }
+  assert.ok((await db.listContacts()).some((c) => c.id === kept));
+  await post({ kind: 'site-delete', host: 'keep.test', sure: '1' });
+  assert.ok(!(await db.listContacts()).some((c) => c.id === kept), 'an owner can');
 
   await post({ kind: 'team-remove', email: neha.email });
   assert.equal(await signedIn(cookie), false, 'removed, signed out straight away');
