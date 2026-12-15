@@ -2,8 +2,8 @@
 
 The app sends its emails through a small Google Apps Script, from the Google account that owns it:
 
-- **To the visitor**: their score and top risks straight after the report form, a confirmation when they ask for a manual review, and, if they agreed to updates, an invitation to check again after 30 days.
-- **To your sales team**: a *Hot lead* alert when someone has a low score and leaves a phone number, asks for the complete report, or asks for a manual review because the check failed.
+- **To the visitor**: no score or report by email. A confirmation when they ask for a manual review, and, if they agreed to updates, an invitation to check again after 30 days.
+- **To your sales team**: an alert for every enquiry, marked *Hot lead* when someone has a low score and leaves a phone number, presses "I need this soon", or asks for a manual review because the check failed.
 
 Every check, enquiry and data request is kept in `/admin`. Nothing is copied to a Google Sheet any more.
 

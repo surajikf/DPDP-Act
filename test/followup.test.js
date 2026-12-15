@@ -43,20 +43,15 @@ const result = {
 };
 const mails = () => received.filter((r) => r.type === 'mail');
 
-test('a hot lead gets their summary, sales gets an alert, and a recheck is booked for later', async () => {
+test('a hot lead alerts sales, gets no report by email, and a recheck is booked for later', async () => {
   const lead = { id: 1, scanId: 's1', created: result.scannedAt, name: 'Asha', email: 'asha@example.in', phone: '+91 90000 00000', marketing: true, url: result.finalUrl, score: 42, result };
   await afterReport(lead);
   await flush();
-  const [visitor, alert] = mails();
-  assert.equal(visitor.to, 'asha@example.in');
-  assert.match(visitor.subject, /example\.in: 42\/100 \(D\)/);
-  assert.match(visitor.html, /No tracking before consent/);
-  assert.match(visitor.html, /tel:\+91/, 'call button offered');
-  assert.doesNotMatch(visitor.html, /book/i, 'no booking link');
+  const [alert] = mails();
   assert.equal(alert.to, '', 'alerts go to the sales team set in the script');
   assert.match(alert.subject, /^Hot lead: example\.in · Asha · 42\/100/);
   assert.match(alert.html, /tel:\+919000000000/);
-  assert.equal(mails().length, 2, 'the recheck email waits 30 days');
+  assert.equal(mails().length, 1, 'the recheck email waits 30 days');
   assert.equal(await db.mailScheduled(), 1);
 });
 
@@ -64,9 +59,8 @@ test('every enquiry reaches sales, and no recheck is booked without marketing co
   received.length = 0;
   await afterReport({ id: 2, name: 'Ravi', email: 'ravi@example.in', phone: '', marketing: false, url: result.finalUrl, score: 88, result: { ...result, score: 88, grade: 'A' } });
   await flush();
-  assert.deepEqual(mails().map((m) => m.to), ['ravi@example.in', '']);
-  assert.match(mails()[0].html, /We have received your enquiry/);
-  assert.match(mails()[1].subject, /^New enquiry: example\.in · Ravi/);
+  assert.deepEqual(mails().map((m) => m.to), ['']);
+  assert.match(mails()[0].subject, /^New enquiry: example\.in · Ravi/);
   assert.equal(await db.mailScheduled(), 1, 'still only the first lead');
 });
 
@@ -94,14 +88,13 @@ test('a failing email stays queued for a retry', async () => {
   refuseMail = true;
   await afterReport({ id: 5, name: 'Dev', email: 'd@example.in', phone: '', marketing: false, url: result.finalUrl, score: 80, result });
   await flush();
-  assert.equal(await db.mailFailing(), 2, 'the visitor and the sales team');
+  assert.equal(await db.mailFailing(), 1);
   assert.equal((await db.dueMail()).length, 0, 'not retried straight away');
   refuseMail = false;
 });
 
 test('every email about an enquiry is recorded with what happened to it', async () => {
-  const [visitor, alert, recheck] = await db.mailsForLead(1);
-  assert.equal(visitor.status, 'sent');
+  const [alert, recheck] = await db.mailsForLead(1);
   assert.equal(alert.recipient, '', 'the sales team');
   assert.equal(alert.status, 'sent');
   assert.ok(alert.sent_at);

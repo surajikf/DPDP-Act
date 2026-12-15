@@ -735,7 +735,6 @@ function Received({ lead, summary, company, email, phone }) {
         <li><b>We speak with you</b><span>We explain each issue in plain words and answer your questions.</span></li>
         <li><b>You get your complete audit</b><span>Every fix in order, and a plan to be ready before 13 May 2027.</span></li>
       </ol>
-      {lead.emailed && <p className="received-mail">We are also emailing your score to {lead.email}. Check your spam folder if it is not there in a few minutes.</p>}
 
       <div className="hurry" aria-live="polite">
         {hurry === 'done' ? <p className="hurry-done"><b>Done.</b> We have told our team that you need this soon.</p> : (
@@ -833,7 +832,7 @@ function ReviewForm({ url, reason, seen, company, phone }) {
         <ol className="review-steps">
           <li><b>1</b>Leave your details below</li>
           <li><b>2</b>A specialist checks {host} by hand</li>
-          <li><b>3</b>You get your findings by email</li>
+          <li><b>3</b>Our team contacts you with the findings</li>
         </ol>
       </div>
       {seen?.preview && (

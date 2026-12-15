@@ -49,7 +49,7 @@ async function notices(requests, ctx) {
   const list = [];
   const warning = storageWarning();
   if (warning) list.push(`${warning} See DEPLOY.md.`);
-  if (!mailEnabled()) list.push('Emails are off, so visitors and sales get none. Set MAIL_WEBHOOK_URL and MAIL_SECRET (see email-script/SETUP.md).');
+  if (!mailEnabled()) list.push('Emails are off, so the sales team gets no alerts. Set MAIL_WEBHOOK_URL and MAIL_SECRET (see email-script/SETUP.md).');
   else if (failing) list.push(`${failing} email${failing === 1 ? '' : 's'} could not be sent yet. The app keeps trying. If this stays, check the email script (email-script/SETUP.md).`);
   const open = requests.filter((r) => !r.done_at).length;
   return list.map((text) => `<p class="alert">${e(text)}</p>`).join('')

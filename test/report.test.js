@@ -21,7 +21,7 @@ test('the visitor is told how many things to fix', () => {
 test('the answer to the form never carries the fixes', async () => {
   const { readFileSync } = await import('node:fs');
   const route = readFileSync('app/api/lead/route.js', 'utf8');
-  assert.match(route, /Response\.json\(\{ token, emailed: mailEnabled\(\), total: fixCount\(result\.findings\) \}\)/);
+  assert.match(route, /Response\.json\(\{ token, total: fixCount\(result\.findings\) \}\)/);
 });
 
 test('the client PDF has every fix, in plain words', () => {

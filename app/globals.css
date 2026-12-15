@@ -657,7 +657,7 @@ main > h1:first-child { margin-top: 36px; }
 .received-head { display: flex; gap: 18px; align-items: flex-start; }
 .received-head h2 { margin: 2px 0 6px; overflow-wrap: anywhere; outline: none; }
 .received-head p { margin: 0; }
-.received-head b, .received-mail { overflow-wrap: anywhere; }
+.received-head b { overflow-wrap: anywhere; }
 .received-tick { flex: none; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--pass); color: #fff; animation: pop .45s cubic-bezier(.2, .9, .3, 1.2) both; }
 .received-tick path { stroke-dasharray: 24; animation: draw .45s .3s ease both; }
 @keyframes draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
@@ -669,7 +669,6 @@ main > h1:first-child { margin-top: 36px; }
 .received-steps li.done::before { content: '✓'; background: var(--pass); color: #fff; }
 .received-steps b { display: block; color: var(--night); }
 .received-steps span { display: block; margin-top: 2px; font-size: 14px; line-height: 1.45; }
-.received-mail { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
 .hurry { margin-top: 20px; padding-top: 16px; border-top: 1px solid #e3e0f2; }
 .hurry p { margin: 0 0 10px; }
 .hurry-done { color: var(--pass); }

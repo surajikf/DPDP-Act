@@ -11,7 +11,7 @@ export default function Privacy() {
       <h2>Personal data we collect</h2>
       <p>If you ask for a full report, or for a manual review when our automatic check cannot open your site: your name, email address and, if you give it, phone number. We also keep the website address you checked and its results. If you send a data request: your email address and message. Your network address is held briefly in memory to limit misuse.</p>
       <h2>Purpose</h2>
-      <p>We use your details to provide your report or review, to email you a copy of your summary, and to follow up about it. If you tick the box for updates, we also invite you to check your website again after 30 days and send occasional DPDP updates and offers; reply "stop" to any of these to opt out. We use data request details only to answer the request.</p>
+      <p>We use your details to prepare your report or review and to contact you about it. If you tick the box for updates, we also invite you to check your website again after 30 days and send occasional DPDP updates and offers; reply "stop" to any of these to opt out. We use data request details only to answer the request.</p>
       <h2>Sharing</h2>
       <p>We do not sell your data. Our hosting and database providers store it, and Google Workspace sends our emails to you. They process it only on our behalf.</p>
       <h2>How long we keep it</h2>
