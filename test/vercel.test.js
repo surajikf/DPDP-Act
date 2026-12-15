@@ -8,6 +8,7 @@ import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dpdp-vercel-'));
 delete process.env.SHEET_WEBHOOK_URL;
+delete process.env.MAIL_WEBHOOK_URL;
 const db = await import('../lib/db.js');
 const { allow } = await import('../lib/http.js');
 
@@ -19,11 +20,11 @@ test('rate limits are kept in the database', async () => {
 });
 
 test('only one copy of the app can claim a queued row', async () => {
-  await db.enqueue({ type: 'scan', row: {} });
-  const [row] = await db.dueOutbox();
+  await db.enqueue({ type: 'mail' });
+  const [row] = await db.dueMail();
   const results = await Promise.all([db.claimOutbox(row), db.claimOutbox(row)]);
   assert.deepEqual(results.sort(), [false, true]);
-  assert.equal((await db.dueOutbox()).length, 0, 'claimed row waits while it is being sent');
+  assert.equal((await db.dueMail()).length, 0, 'claimed row waits while it is being sent');
 });
 
 test('the cron endpoint refuses callers without the secret', async () => {

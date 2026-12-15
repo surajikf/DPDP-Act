@@ -1,6 +1,6 @@
 import { later } from '../../../lib/after.js';
 import { getScan, saveLead, warmUp } from '../../../lib/db.js';
-import { mailEnabled, queueLead } from '../../../lib/sheet.js';
+import { mailEnabled } from '../../../lib/send.js';
 import { freeReport } from '../../../lib/checks.js';
 import { publicMessage, serverError } from '../../../lib/errors.js';
 import { afterReport } from '../../../lib/followup.js';
@@ -54,8 +54,8 @@ export async function POST(request) {
   try {
     const { token, id, created } = await saveLead({ scanId, name, email, phone, marketing, consentText, result });
     const lead = { id, scanId, created, name, email, phone, marketing, url: result.finalUrl, score: result.score, result };
-    // The visitor sees the plan as soon as the lead is saved; the sheet row and emails follow.
-    later(async () => { await queueLead(lead); await afterReport(lead); });
+    // The visitor sees the plan as soon as the lead is saved; the emails follow.
+    later(() => afterReport(lead));
     return Response.json({ token, emailed: mailEnabled(), ...freeReport(result.findings) });
   } catch (error) {
     return serverError(error, 'We could not save your details just now. Please try again in a minute.');

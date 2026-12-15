@@ -1,6 +1,5 @@
 import { sendAfter } from '../../../../lib/after.js';
 import { getLeadByToken, markWantsFull } from '../../../../lib/db.js';
-import { queueLead } from '../../../../lib/sheet.js';
 import { allow, clientIp, clean, fail, readJson } from '../../../../lib/http.js';
 import { serverError } from '../../../../lib/errors.js';
 import { afterWantsFull } from '../../../../lib/followup.js';
@@ -17,7 +16,6 @@ export async function POST(request) {
     if (!lead) return fail('Report not found', 404);
     if (!lead.wants_full) {
       await markWantsFull(lead.id);
-      await queueLead({ ...lead, wants_full: 1, scanId: lead.scan_id });
       await afterWantsFull({ ...lead, result: lead.result });
       sendAfter();
     }

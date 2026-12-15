@@ -1,6 +1,4 @@
-import { sendAfter } from '../../../lib/after.js';
 import { saveRequest } from '../../../lib/db.js';
-import { queueRequest } from '../../../lib/sheet.js';
 import { serverError } from '../../../lib/errors.js';
 import { allow, clientIp, clean, fail, isEmail, readJson } from '../../../lib/http.js';
 
@@ -16,9 +14,7 @@ export async function POST(request) {
   if (!TYPES.includes(body.type)) return fail('Choose a request type');
   const message = clean(body.message, 2000);
   try {
-    const { id, created } = await saveRequest({ email, type: body.type, message });
-    await queueRequest({ id, created, email, type: body.type, message });
-    sendAfter();
+    await saveRequest({ email, type: body.type, message });
     return Response.json({ ok: true });
   } catch (error) {
     return serverError(error, 'We could not save your request just now. Please try again, or email us directly.');

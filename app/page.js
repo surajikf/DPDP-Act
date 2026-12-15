@@ -1,6 +1,6 @@
 import Checker from './checker.js';
 import { BRAND } from '../lib/brand.js';
-import { mailEnabled } from '../lib/sheet.js';
+import { mailEnabled } from '../lib/send.js';
 import { PENALTY } from '../lib/checks.js';
 import { FAQ, SEO, jsonLd, shareImage, structuredData } from '../lib/seo.js';
 import { publicHome } from '../lib/origin.js';

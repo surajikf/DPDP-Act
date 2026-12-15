@@ -22,11 +22,11 @@ const server = http.createServer((req, res) => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dpdp-followup-'));
-process.env.SHEET_WEBHOOK_URL = `http://127.0.0.1:${server.address().port}/exec`;
-process.env.SHEET_SECRET = 'test-secret';
+process.env.MAIL_WEBHOOK_URL = `http://127.0.0.1:${server.address().port}/exec`;
+process.env.MAIL_SECRET = 'test-secret';
 process.env.PUBLIC_URL = 'https://dpdp.example/';
 
-const { flush, queueLead } = await import('../lib/sheet.js');
+const { flush, queueMail } = await import('../lib/send.js');
 const { afterReport, afterReview, afterWantsFull } = await import('../lib/followup.js');
 const { enrich } = await import('../lib/leads.js');
 const db = await import('../lib/db.js');
@@ -74,31 +74,45 @@ test('opening the full-report pop-up alerts sales', async () => {
   assert.match(mails()[0].html, /Asked for the complete report/);
 });
 
-test('a failed check becomes a hot review lead with its own sheet row', async () => {
+test('a failed check becomes a hot review lead', async () => {
   received.length = 0;
   const lead = { id: 4, created: result.scannedAt, name: 'Kiran', email: 'k@example.in', phone: '', marketing: false, url: 'https://down.example.in/', score: null, result: { finalUrl: 'https://down.example.in/' }, kind: 'review', reason: 'We could not look up down.example.in' };
   const e = enrich(lead);
   assert.equal(e.priority, 'Hot · check failed, wants review');
   assert.match(e.gap, /^Check failed/);
-  await queueLead(lead);
   await afterReview(lead);
   await flush();
-  const row = received.find((r) => r.type === 'lead').row;
-  assert.equal(row.source, 'Check failed + review request');
-  assert.equal(row.checkRef, '');
   assert.deepEqual(mails().map((m) => m.to), ['k@example.in', '']);
   assert.match(mails()[0].subject, /We will review down\.example\.in/);
 });
 
-test('failing emails never hold up sheet rows, and stay queued for a retry', async () => {
+test('a failing email stays queued for a retry', async () => {
   received.length = 0;
   refuseMail = true;
   await afterReport({ id: 5, name: 'Dev', email: 'd@example.in', phone: '', marketing: false, url: result.finalUrl, score: 80, result });
-  await queueLead({ id: 5, scanId: 's5', created: result.scannedAt, name: 'Dev', email: 'd@example.in', phone: '', marketing: false, url: result.finalUrl, score: 80, result });
   await flush();
-  assert.equal(received.filter((r) => r.type === 'lead').length, 1, 'sheet row still sent');
-  assert.equal(await db.mailFailing(), 1, 'email waits for the script to be updated');
+  assert.equal(await db.mailFailing(), 1);
+  assert.equal((await db.dueMail()).length, 0, 'not retried straight away');
   refuseMail = false;
+});
+
+test('every email about an enquiry is recorded with what happened to it', async () => {
+  const [visitor, alert, recheck] = await db.mailsForLead(1);
+  assert.equal(visitor.status, 'sent');
+  assert.equal(alert.recipient, '', 'the sales team');
+  assert.equal(alert.status, 'sent');
+  assert.ok(alert.sent_at);
+  assert.match(alert.html, /Asha/);
+  assert.equal(recheck.status, 'waiting');
+  const [failed] = await db.mailsForLead(5);
+  assert.equal(failed.status, 'waiting');
+  assert.equal(failed.error, 'Unknown type');
+});
+
+test('an email that could not be sent in time is marked as not sent', async () => {
+  await queueMail({ subject: 'Late', html: '<p>x</p>', text: 'x' }, { leadId: 77, sendAt: new Date(Date.now() - 7_200_000).toISOString(), hours: 1 });
+  await flush();
+  assert.equal((await db.mailsForLead(77))[0].status, 'dropped');
 });
 
 test('erasing a lead also cancels its unsent emails', async () => {
@@ -106,6 +120,7 @@ test('erasing a lead also cancels its unsent emails', async () => {
   await db.deleteLead(1);
   assert.equal(await db.mailFailing(), 0);
   assert.equal(await db.mailScheduled(), 0, 'scheduled recheck cancelled');
+  assert.equal((await db.mailsForLead(1)).length, 0, 'the copies are erased too');
 });
 
 test('email codes: sent through the script, wrong codes refused, right code accepted once', async () => {

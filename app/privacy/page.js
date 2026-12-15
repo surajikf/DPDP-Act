@@ -13,7 +13,7 @@ export default function Privacy() {
       <h2>Purpose</h2>
       <p>We use your details to provide your report or review, to email you a copy of your summary, and to follow up about it. If you tick the box for updates, we also invite you to check your website again after 30 days and send occasional DPDP updates and offers; reply "stop" to any of these to opt out. We use data request details only to answer the request.</p>
       <h2>Sharing</h2>
-      <p>We do not sell your data. Our hosting and database providers store it, and Google Workspace holds a copy in a spreadsheet our sales team uses to follow up, and sends our emails to you. They process it only on our behalf.</p>
+      <p>We do not sell your data. Our hosting and database providers store it, and Google Workspace sends our emails to you. They process it only on our behalf.</p>
       <h2>How long we keep it</h2>
       <p>We delete these records after {BRAND.leadRetentionMonths} months, or sooner if you ask.</p>
       <h2>Your rights</h2>

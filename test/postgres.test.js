@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 
 delete process.env.SHEET_WEBHOOK_URL;
+delete process.env.MAIL_WEBHOOK_URL;
 const db = await import('../lib/db.js');
 const pg = new PGlite();
 // Set to make the next scan save go through but answer as if it had timed out.
@@ -48,19 +49,17 @@ test('checks and leads are saved and read back with numbers intact', async () =>
 });
 
 test('the outbox keeps order, claims rows once and schedules emails', async () => {
-  await db.enqueue({ type: 'scan' });
-  await db.enqueue({ type: 'lead' }, 1);
-  await db.enqueue({ type: 'mail' }, 1, { channel: 'mail', sendAt: new Date(Date.now() + 86_400_000).toISOString() });
-  const due = await db.dueOutbox();
-  assert.deepEqual(due.map((r) => JSON.parse(r.payload).type), ['scan', 'lead']);
-  assert.equal(await db.outboxCount(), 2);
+  await db.enqueue({ subject: 'one' });
+  await db.enqueue({ subject: 'two' }, 1);
+  await db.enqueue({ subject: 'later' }, 1, { sendAt: new Date(Date.now() + 86_400_000).toISOString() });
+  const due = await db.dueMail();
+  assert.deepEqual(due.map((r) => JSON.parse(r.payload).subject), ['one', 'two'], 'the scheduled email is not due yet');
   assert.equal(await db.mailScheduled(), 1);
-  assert.equal((await db.dueMail()).length, 0, 'scheduled email not due yet');
   const claims = await Promise.all([db.claimOutbox(due[0]), db.claimOutbox(due[0])]);
   assert.deepEqual(claims.sort(), [false, true]);
   await db.retryOutbox(due[1].id, 1);
   await db.removeOutbox(due[0].id);
-  assert.equal((await db.dueOutbox()).length, 0, 'retry waits its turn');
+  assert.equal((await db.dueMail()).length, 0, 'retry waits its turn');
   await db.deleteLead(1);
   assert.equal(await db.mailScheduled(), 0, 'erasing a lead cancels its emails');
 });

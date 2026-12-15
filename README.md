@@ -9,11 +9,11 @@ Checks a website's public pages for signs of DPDP readiness, gives a score and c
     npm run dev                    # http://localhost:3000
     npm test
 
-Needs Node 22.13 or newer and Chrome or Edge (or BROWSER_PATH). Leads: /admin (user `admin`).
+Needs Node 22.13 or newer and Chrome or Edge (or BROWSER_PATH). Enquiries: /admin (enter your name and the `ADMIN_PASSWORD`).
 
-## Google Sheet
+## Admin and emails
 
-Checks and leads can be copied to a Google Sheet as they happen. See [google-sheet/SETUP.md](google-sheet/SETUP.md).
+Every check, enquiry and data request is kept in `/admin`, where the sales team plans calls, adds contacts and notes, and opens the PDF reports. Emails are sent through a small Google Apps Script: see [email-script/SETUP.md](email-script/SETUP.md).
 
 To put it online on Vercel or a VPS, see [DEPLOY.md](DEPLOY.md). To add it inside the IKF website at www.ikf.co.in/dpdp-check, see [INTEGRATION.md](INTEGRATION.md).
 

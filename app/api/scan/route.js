@@ -3,7 +3,6 @@ import { sendAfter } from '../../../lib/after.js';
 import { getScan, lastScan, saveScan, siteKey } from '../../../lib/db.js';
 import { compare, shownIds } from '../../../lib/progress.js';
 import { summary } from './summary.js';
-import { queueScan } from '../../../lib/sheet.js';
 import { publicMessage, reasonOf } from '../../../lib/errors.js';
 import { allow, clientIp, fail, readJson } from '../../../lib/http.js';
 
@@ -65,8 +64,7 @@ export async function POST(request) {
         // fetches the result with GET instead of showing an error.
         send({ type: 'saved', id });
         send({ type: 'done', summary: await summary(id, result, progress) });
-        await queueScan(result, id);
-        sendAfter();
+        sendAfter(); // a good moment to retry emails that failed earlier
       } catch (error) {
         // Offer a manual review whenever the site itself could not be checked. Typing
         // mistakes in the address (not a website, wrong port…) just get the message.

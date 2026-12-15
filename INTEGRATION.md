@@ -63,11 +63,11 @@ Fill in `.env.local`. IKF will give you the real values separately:
 | `BROWSER_PATH` | the path from `which google-chrome`, e.g. `/usr/bin/google-chrome` |
 | `SUPABASE_DB_URL` | from IKF |
 | `ADMIN_PASSWORD` | from IKF |
-| `SHEET_WEBHOOK_URL`, `SHEET_SECRET` | from IKF |
+| `MAIL_WEBHOOK_URL`, `MAIL_SECRET` | from IKF |
 | `BRAND_EMAIL` | `enquiry@ikf.co.in` |
 | `SCANS_PER_HOUR` | `5` |
 
-Leave `CRON_SECRET`, `TURSO_*`, `DATA_DIR` and `ALLOW_PRIVATE_HOSTS` empty. On your own server the app retries sheet rows and sends scheduled emails by itself, every 5 minutes.
+Leave `CRON_SECRET`, `TURSO_*`, `DATA_DIR` and `ALLOW_PRIVATE_HOSTS` empty. On your own server the app retries failed emails and sends scheduled ones by itself, every 5 minutes.
 
 Keep `.env.local` private, and readable only by the user that runs the app (`chmod 600 .env.local`).
 
@@ -163,8 +163,7 @@ Because the checker lives inside www.ikf.co.in, **the main site** must do these 
 ## Check that it works
 
 1. Open `https://www.ikf.co.in/dpdp-check`, run a check, and fill in the report form.
-2. Open `https://www.ikf.co.in/dpdp-check/admin` (user name `admin`). The lead should be there, and the top line should say **Database: Supabase (Postgres)** with no red warning.
-3. The lead also appears in IKF's Google Sheet within a minute.
+2. Open `https://www.ikf.co.in/dpdp-check/admin` and sign in with your name and the password. The enquiry should be there, with no red warning at the top.
 
 ## Updating later
 
@@ -186,7 +185,7 @@ Always rebuild after changing `BASE_PATH`. Other settings only need a restart.
 | Every check fails with a general error, and `npx pm2 logs dpdp-check` mentions the browser or an executable | Chrome is missing or `BROWSER_PATH` is wrong |
 | Checks stop part-way through | nginx `proxy_buffering` is on, or its timeouts are below 300s |
 | Every visitor is told "too many checks" | `CLIENT_IP_HEADER` is not set, so everyone shares Cloudflare's address |
-| Deleting in /admin says "Forbidden" | nginx is not passing `Host` / `X-Forwarded-Host` (see step 5) |
+| Saving or signing in at /admin says the form came from another website | nginx is not passing `Host` / `X-Forwarded-Host` (see step 5) |
 | `/admin` asks for a password but none works | `ADMIN_PASSWORD` is empty or the app was not restarted after setting it |
 
 The checker can also run on its own address instead, such as Vercel or `dpdp.ikf.co.in`. For that, see [DEPLOY.md](DEPLOY.md) and leave `BASE_PATH` empty.

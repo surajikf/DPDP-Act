@@ -15,10 +15,12 @@ Set these in the host (Vercel: Project → Settings → Environment Variables; V
 
 | Name | What to put |
 |---|---|
-| `ADMIN_PASSWORD` | A strong password for `/admin` (user name `admin`) |
+| `ADMIN_PASSWORD` | A strong password for `/admin`. Everyone in the team uses it with their own name. Changing it signs everyone out |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional, for "Sign in with Google" in `/admin`. In the Google client, add `https://<your address>/api/auth/google` as an authorized redirect URI |
+| `ADMIN_EMAILS` | Who may sign in with Google: addresses separated by commas, or `@ikf.co.in` for everyone there |
 | `PUBLIC_URL` | The live address, e.g. `https://dpdp.ikf.co.in` |
 | `BRAND_EMAIL` | `enquiry@ikf.co.in` |
-| `SHEET_WEBHOOK_URL`, `SHEET_SECRET` | Same as now (see `google-sheet/SETUP.md`) |
+| `MAIL_WEBHOOK_URL`, `MAIL_SECRET` | For sending emails (see `email-script/SETUP.md`). The older names `SHEET_WEBHOOK_URL` and `SHEET_SECRET` still work |
 | `SCANS_PER_HOUR` | Checks per visitor per hour, e.g. `5` |
 
 Leave out any local test settings (such as `ALLOW_PRIVATE_HOSTS`).
@@ -26,14 +28,14 @@ Leave out any local test settings (such as `ALLOW_PRIVATE_HOSTS`).
 ## Vercel
 
 1. **Connect a database.** Use one:
-   - **Supabase** (if you already have a project): in the Supabase dashboard click **Connect**, choose **Transaction pooler** and copy the connection string (port **6543**). Replace `[YOUR-PASSWORD]` with your database password. This goes in `SUPABASE_DB_URL`. It is not the `SUPABASE_URL` or anon key from your other `.env`: those are for Supabase's public API, which this app does not use. The app creates its six tables itself on first use and switches on Row Level Security for each, so the public API cannot read your leads.
+   - **Supabase** (if you already have a project): in the Supabase dashboard click **Connect**, choose **Transaction pooler** and copy the connection string (port **6543**). Replace `[YOUR-PASSWORD]` with your database password. This goes in `SUPABASE_DB_URL`. It is not the `SUPABASE_URL` or anon key from your other `.env`: those are for Supabase's public API, which this app does not use. The app creates its tables itself on first use and switches on Row Level Security for each, so the public API cannot read your leads.
    - **Turso**: in Vercel open **Storage → Marketplace → Turso** (or turso.tech), create a database in Mumbai (`aws-ap-south-1`) if offered, and copy its URL (starts `libsql://`) and an auth token.
 2. **Import the project** (from GitHub, or run `npx vercel` in this folder). Framework: Next.js. No build settings to change.
 3. **Add the settings** above, plus:
    - `SUPABASE_DB_URL` from step 1, **or** `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`
    - `CRON_SECRET`: a long random value (PowerShell: `[guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")`)
-4. **Deploy.** Then open `/admin`: the top line shows which database is in use, and a red warning appears if none is set.
-5. **Check:** run one website check on the live site, then look for the row in `/admin` and in the Google Sheet.
+4. **Deploy.** Then open `/admin`: a red warning appears if no database is set.
+5. **Check:** run one website check on the live site, then look for the website in `/admin`.
 
 Notes:
 - `vercel.json` runs the app in Mumbai (`bom1`), so checks see a site the way a visitor in India does (some Indian sites block or show different banners to foreign visitors) and stay close to a Mumbai database. A region set in Vercel's project settings is overridden by this file.

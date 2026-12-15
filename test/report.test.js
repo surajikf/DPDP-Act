@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freeReport, FREE_FIXES } from '../lib/checks.js';
+import { aboutThem, headingOf, plainDetail } from '../lib/plain.js';
 import { reportHtml } from '../lib/report.js';
 
 const finding = (id, status, weight, effort = 'quick') => ({
@@ -26,15 +27,21 @@ test('the free report shows only the top fixes and never sends the rest', () => 
   assert.ok(free.manual.every((m) => !('detail' in m)), 'audit details stay locked');
 });
 
-test('the PDF matches the screen', () => {
+test('the client PDF has every fix, in plain words', () => {
   const html = reportHtml({
-    finalUrl: 'https://example.in/', scannedAt: '2026-12-10T10:00:00Z', score: 40, grade: 'D', risk: 'High', confidence: 'High',
-    counts: { fail: 9, review: 1, pass: 1 }, areas: [], findings, pagesChecked: ['https://example.in/'],
+    finalUrl: 'https://example.in/', scannedAt: '2026-12-10T10:00:00Z', score: 40, grade: 'D', areas: [], findings, pagesChecked: ['https://example.in/'],
   });
-  const free = freeReport(findings);
-  for (const f of free.shown) assert.ok(html.includes(f.fix));
-  for (const f of free.locked) assert.ok(!html.includes(`SECRET-FIX-${f.id}<`) && !html.includes(`SECRET-FIX-${f.id} `));
-  assert.match(html, /5 more fixes are in your complete report/);
+  for (const f of findings.filter((x) => x.status === 'fail' || x.status === 'review')) assert.ok(html.includes(f.fix), f.id);
+  assert.doesNotMatch(html, /undefined|penalty band|Confidence|severity/i);
+});
+
+test('headings say what is wrong, without code names', () => {
+  const f = { id: 'trackers-before-consent', status: 'fail', title: 'No tracking before visitors agree', detail: 'These start tracking before visitors agree: Hotjar; Google Ads; cookies _ga, _clck.' };
+  assert.equal(headingOf(f), 'Tracking starts before visitors agree');
+  assert.equal(headingOf({ ...f, status: 'pass' }), f.title);
+  assert.equal(plainDetail(f), 'These start tracking before visitors agree: Hotjar, Google Ads and tracking cookies.');
+  assert.equal(plainDetail({ ...f, detail: 'These start tracking before visitors agree: cookies _ga.' }), 'These start tracking before visitors agree: tracking cookies.');
+  assert.equal(aboutThem('Your policy does not mention the DPDP Act.'), 'Their policy does not mention the DPDP Act.');
 });
 
 test('internal errors never reach visitors', async () => {
