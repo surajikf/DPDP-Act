@@ -5,7 +5,7 @@ import { clean, escapeHtml as e, isEmail } from '../../lib/http.js';
 import { currentUser, googleOn, safeNext, sameOrigin, signOutCookie } from '../../lib/admin-auth.js';
 import { dayText, istDay, istStamp } from '../../lib/dates.js';
 import { afterCall, callLine, loadSites, monthlyResults, OUTCOMES, STATUSES, statusLine } from '../../lib/pipeline.js';
-import { addPage, chosenEnquiries, chosenWebsites, confirmPage, enquiriesPage, loginPage, menuCounts, messagePage, requestsPage, resultsPage, sitePage, teamPage, todayPage, websitesPage } from '../../lib/admin-view.js';
+import { addPage, chosenWebsites, confirmPage, loginPage, menuCounts, messagePage, requestsPage, resultsPage, sitePage, teamPage, todayPage, websitesPage } from '../../lib/admin-view.js';
 import { withBase } from '../../lib/base.js';
 
 export const runtime = 'nodejs';
@@ -31,14 +31,17 @@ function csvFile(name, columns, rows) {
     headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}-${istDay(Date.now())}.csv"`, 'Cache-Control': 'no-store' },
   });
 }
-const SITE_COLUMNS = [['Status', ({ s }) => STATUSES[s.status]], ['Next call', ({ s }) => s.nextCall], ['Looked after by', ({ s }) => s.owner]];
-const ENQUIRY_COLUMNS = [
-  ['Date', ({ l }) => istStamp(l.created)], ['Priority', ({ l }) => l.priority], ['Name', ({ l }) => l.name], ['Email', ({ l }) => l.email], ['Phone', ({ l }) => l.phone],
-  ['Website', ({ s }) => s.host], ['Score', ({ l }) => l.score], ...SITE_COLUMNS, ['Agreed to updates and offers', ({ l }) => (l.marketing ? 'Yes' : 'No')],
-];
+// One line for each person, and one line for a website where nobody left their details.
+const personLines = (sites) => sites.flatMap((s) => {
+  const people = [...s.leads.map((l) => ({ s, p: l, l })), ...s.contacts.map((c) => ({ s, p: c }))];
+  return people.length ? people : [{ s }];
+});
 const WEBSITE_COLUMNS = [
   ['Website', ({ s }) => s.host], ['Score', ({ s }) => s.score], ['Times checked', ({ s }) => s.scans.length], ['Last activity', ({ s }) => istStamp(s.last)],
-  ['Contact', ({ s }) => s.person?.name], ['Phone', ({ s }) => s.person?.phone], ['Email', ({ s }) => s.person?.email], ...SITE_COLUMNS, ['What to do', ({ s }) => s.next.why],
+  ['Form', ({ l }) => (l ? 'Filled' : 'Not filled')], ['Form date', ({ l }) => (l ? istStamp(l.created) : '')],
+  ['Name', ({ p }) => p?.name], ['Phone', ({ p }) => p?.phone], ['Email', ({ p }) => p?.email], ['Added by', ({ p, l }) => (p && !l ? p.author || 'Team' : '')],
+  ['Agreed to updates and offers', ({ l }) => (l ? (l.marketing ? 'Yes' : 'No') : '')],
+  ['Status', ({ s }) => STATUSES[s.status]], ['Next call', ({ s }) => s.nextCall], ['Looked after by', ({ s }) => s.owner], ['What to do', ({ s }) => s.next.why],
 ];
 
 // ---------- Pages ----------
@@ -78,16 +81,14 @@ async function show(request, { name: user, owner }) {
   const view = query.get('view');
   const [sites, requests, team] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : []]);
   const ctx = { user, owner, counts: menuCounts(sites, requests, team), ok: query.get('ok') };
-  if (query.get('format') === 'csv') {
-    return view === 'websites' ? csvFile('websites', WEBSITE_COLUMNS, chosenWebsites(sites, query, user).list.map((s) => ({ s })))
-      : csvFile('enquiries', ENQUIRY_COLUMNS, chosenEnquiries(sites, query).list);
-  }
+  if (query.get('format') === 'csv') return csvFile('websites', WEBSITE_COLUMNS, personLines(chosenWebsites(sites, query, user).list));
   if (view === 'requests') return html(requestsPage({ requests, sites, ctx }));
   if (view === 'results') return html(resultsPage({ months: await monthlyResults(), ctx }));
   if (view === 'team') return owner ? html(teamPage({ team, ctx })) : html(ownersOnly(ctx), 403);
   if (query.get('site')) return showSite(sites, query.get('site'), ctx);
   if (view === 'websites') return html(websitesPage({ sites, query, ctx }));
-  if (view === 'enquiries') return html(enquiriesPage({ sites, query, ctx }));
+  // Enquiries were a page of their own before. Saved links to it still work.
+  if (view === 'enquiries') return go('/admin?view=websites&show=filled');
   if (view === 'add') return html(addPage({ ctx }));
   return html(todayPage({ sites, notices: await notices(requests, ctx), ctx }));
 }
@@ -176,7 +177,7 @@ const SITE_CHANGES = {
     await deleteLead(id);
     // Notes can hold the person's details, so they go with a website's last enquiry.
     if (site.leads.length === 1) await deleteNotesFor(site.host);
-    return await stillThere(site.host) ? onSite(site.host, 'deleted-lead') : '/admin?view=enquiries&ok=deleted-lead';
+    return await stillThere(site.host) ? onSite(site.host, 'deleted-lead') : '/admin?view=websites&ok=deleted-lead';
   },
   async 'site-delete'({ site }) {
     for (const l of site.leads) await deleteLead(l.id);

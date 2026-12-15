@@ -211,11 +211,23 @@ test('every checked website is listed once, with search and filters', async () =
   assert.equal((await admin.GET(request('/admin?view=websites&show=constructor&n=abc'))).status, 200);
 });
 
+test('one list shows who filled in the form and who only checked', async () => {
+  const row = (html, host) => html.split('<li class="site">').find((r) => r.includes(`site=${host}"`)) || '';
+  const all = await see('/admin?view=websites');
+  assert.match(row(all, 'shop.test'), /Form filled[\s\S]*Asha[\s\S]*\+91 90000 00000[\s\S]*asha@x\.test/);
+  assert.match(row(all, 'quiet.test'), /Form not filled/);
+  const filled = await see('/admin?view=websites&show=filled');
+  assert.ok(row(filled, 'shop.test') && !row(filled, 'quiet.test'));
+  const unfilled = await see('/admin?view=websites&show=unfilled');
+  assert.ok(row(unfilled, 'quiet.test') && !row(unfilled, 'shop.test'));
+  assert.ok(!all.includes('view=enquiries'));
+  assert.equal((await admin.GET(request('/admin?view=enquiries'))).headers.get('location'), '/admin?view=websites&show=filled');
+  assert.match(await see('/admin?format=csv'), /"quiet\.test"[^\n]*"Not filled"/);
+});
+
 test('a website page shows its emails safely', async () => {
-  assert.match(await see('/admin?view=enquiries'), /Email to sales: <span class="muted">none/);
   await db.logMail({ id: 'm1', leadId: ashaId, to: '', subject: 'Hot lead: shop.test', html: '<script>alert(1)</script><p>"Call" now</p>', sendAt: null });
   await db.mailSent('m1');
-  assert.match(await see('/admin?view=enquiries'), /Email to sales: <a [^>]*>Sent \d/);
   const html = await see('/admin?site=shop.test');
   assert.match(html, /Hot lead: shop\.test/);
   assert.match(html, /To the sales team · Sent \d/);
@@ -334,7 +346,7 @@ test('downloads follow the search and cannot run formulas', async () => {
   const csv = await see('/admin?view=websites&q=formula&format=csv');
   assert.equal(csv.trim().split('\r\n').length, 2);
   assert.match(csv, /"'=HYPERLINK\(""x""\)","'\+91/);
-  assert.match(await see('/admin?view=enquiries&format=csv'), /"Asha K"/);
+  assert.match(await see('/admin?format=csv'), /"shop\.test"[^\n]*"Filled"[^\n]*"Asha K"/);
   await post({ kind: 'site-delete', host: 'formula.test', sure: '1' });
 });
 
