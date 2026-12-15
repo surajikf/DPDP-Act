@@ -189,7 +189,7 @@ await db.saveScan(scanOf('www.ikf.co.in', 40));
 const { token, id: ashaId } = await leadOf('shop.test', 'Asha', { phone: '+91 90000 00000' });
 await leadOf('mail.test', 'Ravi');
 
-test('Today puts the hottest enquiry first and leaves our own site out', async () => {
+test('Follow-ups puts the hottest enquiry first and leaves our own site out', async () => {
   const html = await see('/admin');
   assert.match(html, /2 websites to follow up/);
   assert.ok(html.indexOf('shop.test') < html.indexOf('mail.test'));
@@ -505,8 +505,9 @@ test('the results on the websites page count each month', async () => {
 test('the menu groups the DPDP pages, and keeps Team for owners', async () => {
   const { page } = await import('../lib/admin-view.js');
   const nav = (owner) => page('x', 'today', { owner, user: 'A' }, '').match(/<nav[\s\S]*<\/nav>/)[0];
-  const [, dpdp, cold] = nav(true).split('class="parent"');
-  assert.match(dpdp, /DPDP<[\s\S]*Today[\s\S]*Websites[\s\S]*Data requests/);
-  assert.match(cold, /Cold Emails<[\s\S]*Nothing here yet[\s\S]*class="alone"[\s\S]*Team/);
+  const [dpdp, cold] = nav(true).split('class="group bare"');
+  assert.match(dpdp, /DPDP<[\s\S]*Follow-ups[\s\S]*Websites[\s\S]*view=add[\s\S]*Data requests/);
+  assert.match(cold, /Cold Emails [\s\S]*Soon[\s\S]*class="alone"[\s\S]*Team/);
+  assert.doesNotMatch(cold, /<button/, 'a parent without pages has nothing to open');
   assert.doesNotMatch(nav(false), /Team/);
 });

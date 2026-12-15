@@ -19,7 +19,7 @@
     fold.setAttribute('aria-expanded', String(!small));
     fold.title = small ? 'Open the menu' : 'Close the menu';
     fold.setAttribute('aria-label', fold.title);
-    for (const parent of document.querySelectorAll('.parent')) parent.setAttribute('aria-expanded', String(!small && !closed().has(parent.dataset.group)));
+    for (const parent of document.querySelectorAll('.parent')) parent.setAttribute('aria-expanded', String(!closed().has(parent.dataset.group)));
   }
   function size(value) { root.dataset.menu = value; keep('admin-menu', value); }
 
@@ -31,8 +31,7 @@
       if (!parent) return;
       const shut = closed();
       const id = parent.dataset.group;
-      // In the small menu a parent opens the whole menu, with its pages showing.
-      if (root.dataset.menu === 'small') { size('full'); shut.delete(id); } else if (!shut.delete(id)) shut.add(id);
+      if (!shut.delete(id)) shut.add(id);
       root.dataset.shut = [...shut].join(' ');
       keep('admin-shut', root.dataset.shut);
     }
