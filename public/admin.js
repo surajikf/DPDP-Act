@@ -33,6 +33,10 @@
     edited.delete(form);
     if (event.submitter) event.submitter.setAttribute('aria-busy', 'true');
   });
+  // Going to Google takes a moment, so show that the tap worked.
+  const google = document.querySelector('.google');
+  google?.addEventListener('click', (event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) google.setAttribute('aria-busy', 'true'); });
+  addEventListener('pageshow', () => google?.removeAttribute('aria-busy'));
   // Coming back with the Back button must leave the forms usable.
   addEventListener('pageshow', () => document.querySelectorAll('form[data-sent]').forEach((f) => {
     delete f.dataset.sent;
