@@ -57,7 +57,7 @@ export default function PrivacyHindi() {
       <p>सिर्फ़ अपडेट और ऑफ़र बंद करने के लिए उन ईमेल के जवाब में “stop” लिखें।</p>
 
       <h2>सवाल और शिकायतें</h2>
-      <p>हमारे शिकायत अधिकारी (Grievance Officer) से संपर्क करें{BRAND.grievanceOfficer ? <>: <b>{BRAND.grievanceOfficer}</b></> : ''}</p>
+      <p>हमारे शिकायत अधिकारी (Grievance Officer) से संपर्क करें:</p>
       <p>{BRAND.legalName}<br />ईमेल: <a href={`mailto:${BRAND.contactEmail}`}>{BRAND.contactEmail}</a><br />फ़ोन: <a href={`tel:${BRAND.contactPhone.replace(/[^\d+]/g, '')}`}>{BRAND.contactPhone}</a></p>
       <p>हम हर अनुरोध और शिकायत का जवाब 90 दिनों के अंदर देते हैं। अगर आप हमारे जवाब से संतुष्ट नहीं हैं, तो आप भारत के डेटा संरक्षण बोर्ड (Data Protection Board of India) में शिकायत कर सकते हैं।</p>
 

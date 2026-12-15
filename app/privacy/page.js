@@ -59,7 +59,7 @@ export default function Privacy() {
       <p>To stop only the updates and offers, reply “stop” to any of those emails.</p>
 
       <h2>Questions and complaints</h2>
-      <p>Contact our Grievance Officer{BRAND.grievanceOfficer ? <>, <b>{BRAND.grievanceOfficer}</b></> : ''}:</p>
+      <p>Contact our Grievance Officer:</p>
       <p>{BRAND.legalName}<br />Email: <a href={`mailto:${BRAND.contactEmail}?subject=${encodeURIComponent('Privacy question')}`}>{BRAND.contactEmail}</a><br />Phone: <a href={`tel:${BRAND.contactPhone.replace(/[^\d+]/g, '')}`}>{BRAND.contactPhone}</a></p>
       <p>We answer every request and complaint within 90 days. If you are not satisfied with our answer, you can complain to the Data Protection Board of India.</p>
 
