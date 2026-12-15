@@ -7,16 +7,14 @@ import { dayText, istDay, istStamp } from '../../lib/dates.js';
 import { afterCall, callLine, loadSites, monthlyResults, OUTCOMES, STATUSES, statusLine } from '../../lib/pipeline.js';
 import { addPage, chosenEnquiries, chosenWebsites, confirmPage, enquiriesPage, loginPage, menuCounts, messagePage, requestsPage, resultsPage, sitePage, teamPage, todayPage, websitesPage } from '../../lib/admin-view.js';
 import { withBase } from '../../lib/base.js';
-import { BRAND } from '../../lib/brand.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 // Nothing from other websites may run here, and these pages may not be put inside others.
-// Forms go to the admin itself, or open the checker.
 // Pictures are allowed because the copies of sent emails show the IKF logo.
-const csp = () => `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: https:; frame-src 'self'; form-action 'self' ${BRAND.publicUrl ? new URL(BRAND.publicUrl).origin : ''}; base-uri 'none'; frame-ancestors 'none'`;
-const html = (body, status = 200, headers = {}) => new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': csp(), ...headers } });
+const CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: https:; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const html = (body, status = 200, headers = {}) => new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, ...headers } });
 const go = (path, headers = {}) => new Response(null, { status: 303, headers: { Location: withBase(path), 'Cache-Control': 'no-store', ...headers } });
 
 // ---------- CSV ----------
