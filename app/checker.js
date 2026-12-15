@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { withBase } from '../lib/base.js';
+import { CONSENT } from '../lib/consent.js';
 const LABEL = { pass: 'Pass', fail: 'Fail', review: 'Needs review', na: 'Not applicable', fixed: '✓ Fixed' };
 const STEPS = [
   'Opening your website',
@@ -846,9 +847,10 @@ function ReviewForm({ url, reason, seen, company, phone }) {
         <label>Name<input name="name" required maxLength={100} autoComplete="name" /></label>
         <label>Work email<input name="email" type="email" required maxLength={200} autoComplete="email" /></label>
       </div>
+      <p className="small muted">We use these details only to check your website and contact you about it. You can change your mind at any time with our <a href={withBase('/data-request')} target="_blank">data request form</a>. See our <a href={withBase('/privacy')} target="_blank">Privacy Policy</a>.</p>
       <label>Phone (optional, for a faster reply)<input name="phone" type="tel" maxLength={20} autoComplete="tel" /></label>
-      <label className="tick"><input type="checkbox" name="consent" required /> <span>I agree that {company} may use these details to check my website and contact me about it. See our <a href={withBase('/privacy')} target="_blank">Privacy Policy</a>.</span></label>
-      <label className="tick"><input type="checkbox" name="marketing" /> Send me occasional DPDP updates and offers. (optional)</label>
+      <label className="tick"><input type="checkbox" name="consent" required /> {CONSENT.review(company)}</label>
+      <label className="tick"><input type="checkbox" name="marketing" /> {CONSENT.marketing}</label>
       <button disabled={busy}>{busy ? 'Sending…' : 'Get my free manual check'}</button>
     </form>
   );
@@ -989,14 +991,14 @@ export default function Checker({ company, email, phone, emails = false, site = 
             <li>A virtual consultation with our DPDP team</li>
           </ul>
           {error && <p className="error" role="alert">{error}</p>}
-          <p className="small muted">We use these details to prepare your audit and contact you about it. See our <a href={withBase('/privacy')} target="_blank">Privacy Policy</a>.</p>
+          <p className="small muted">We use these details to prepare your audit and contact you about it. You can change your mind at any time with our <a href={withBase('/data-request')} target="_blank">data request form</a>. See our <a href={withBase('/privacy')} target="_blank">Privacy Policy</a>.</p>
           <div className="two">
             <label>Name<input name="name" required maxLength={100} autoComplete="name" /></label>
             <label>Work email<input name="email" type="email" required maxLength={200} autoComplete="email" /></label>
           </div>
           <label>Phone (optional)<input name="phone" type="tel" maxLength={20} autoComplete="tel" /></label>
-          <label className="tick"><input type="checkbox" name="consent" required /> I agree that {company} may use these details to provide my report and follow up about it.</label>
-          <label className="tick"><input type="checkbox" name="marketing" /> Send me occasional DPDP updates and offers. (optional)</label>
+          <label className="tick"><input type="checkbox" name="consent" required /> {CONSENT.report(company)}</label>
+          <label className="tick"><input type="checkbox" name="marketing" /> {CONSENT.marketing}</label>
           {codeFor && (
             <div className="code-step">
               <label>Enter the 6-digit code we sent to {codeFor}

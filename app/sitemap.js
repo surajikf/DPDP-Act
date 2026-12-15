@@ -11,6 +11,7 @@ export default async function sitemap() {
   return [
     { url: home, lastModified: now, changeFrequency: 'weekly', priority: 1 },
     { url: `${home}/privacy`, lastModified: now, changeFrequency: 'yearly', priority: 0.2 },
+    { url: `${home}/privacy/hi`, lastModified: now, changeFrequency: 'yearly', priority: 0.1 },
     { url: `${home}/data-request`, lastModified: now, changeFrequency: 'yearly', priority: 0.2 },
   ];
 }

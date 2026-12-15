@@ -5,7 +5,7 @@ import { clean, escapeHtml as e, isEmail } from '../../lib/http.js';
 import { currentUser, googleOn, safeNext, sameOrigin, signOutCookie } from '../../lib/admin-auth.js';
 import { dayText, istDay, istStamp } from '../../lib/dates.js';
 import { afterCall, callLine, loadSites, monthlyResults, OUTCOMES, STATUSES, statusLine } from '../../lib/pipeline.js';
-import { addPage, chosenWebsites, confirmPage, loginPage, menuCounts, messagePage, requestsPage, resultsPage, sitePage, teamPage, todayPage, websitesPage } from '../../lib/admin-view.js';
+import { addPage, chosenWebsites, confirmPage, loginPage, menuCounts, messagePage, requestsPage, sitePage, teamPage, todayPage, websitesPage } from '../../lib/admin-view.js';
 import { withBase } from '../../lib/base.js';
 
 export const runtime = 'nodejs';
@@ -83,11 +83,11 @@ async function show(request, { name: user, owner }) {
   const ctx = { user, owner, counts: menuCounts(sites, requests, team), ok: query.get('ok') };
   if (query.get('format') === 'csv') return csvFile('websites', WEBSITE_COLUMNS, personLines(chosenWebsites(sites, query, user).list));
   if (view === 'requests') return html(requestsPage({ requests, sites, ctx }));
-  if (view === 'results') return html(resultsPage({ months: await monthlyResults(), ctx }));
   if (view === 'team') return owner ? html(teamPage({ team, ctx })) : html(ownersOnly(ctx), 403);
   if (query.get('site')) return showSite(sites, query.get('site'), ctx);
-  if (view === 'websites') return html(websitesPage({ sites, query, ctx }));
-  // Enquiries were a page of their own before. Saved links to it still work.
+  if (view === 'websites') return html(websitesPage({ sites, months: await monthlyResults(), query, ctx }));
+  // These were pages of their own before. Saved links to them still work.
+  if (view === 'results') return go('/admin?view=websites');
   if (view === 'enquiries') return go('/admin?view=websites&show=filled');
   if (view === 'add') return html(addPage({ ctx }));
   return html(todayPage({ sites, notices: await notices(requests, ctx), ctx }));

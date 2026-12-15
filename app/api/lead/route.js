@@ -5,6 +5,7 @@ import { publicMessage, serverError } from '../../../lib/errors.js';
 import { afterReport } from '../../../lib/followup.js';
 import { checkCode, sendCode, verifyOn } from '../../../lib/verify.js';
 import { BRAND } from '../../../lib/brand.js';
+import { consentRecord } from '../../../lib/consent.js';
 import { allow, clientIp, clean, fail, isEmail, readJson } from '../../../lib/http.js';
 
 export const runtime = 'nodejs';
@@ -49,7 +50,7 @@ export async function POST(request) {
   }
 
   const marketing = body.marketing === true;
-  const consentText = `Report and follow-up by ${BRAND.company}: yes. Marketing: ${marketing ? 'yes' : 'no'}.`;
+  const consentText = consentRecord('report', BRAND.company, marketing);
   try {
     const { token, id, created } = await saveLead({ scanId, name, email, phone, marketing, consentText, result });
     const lead = { id, scanId, created, name, email, phone, marketing, url: result.finalUrl, score: result.score, result };

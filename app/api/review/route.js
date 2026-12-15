@@ -5,6 +5,7 @@ import { normaliseUrl } from '../../../lib/netguard.js';
 import { serverError } from '../../../lib/errors.js';
 import { afterReview } from '../../../lib/followup.js';
 import { BRAND } from '../../../lib/brand.js';
+import { consentRecord } from '../../../lib/consent.js';
 import { allow, clientIp, clean, fail, isEmail, readJson } from '../../../lib/http.js';
 
 export const runtime = 'nodejs';
@@ -28,7 +29,7 @@ export async function POST(request) {
 
   const marketing = body.marketing === true;
   const reason = clean(body.reason, 160) || 'site did not open';
-  const consentText = `Manual review and follow-up by ${BRAND.company}: yes. Marketing: ${marketing ? 'yes' : 'no'}.`;
+  const consentText = consentRecord('review', BRAND.company, marketing);
   try {
     const result = { finalUrl: url };
     const { id, created } = await saveLead({ name, email, phone, marketing, consentText, result, kind: 'review', reason });

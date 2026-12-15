@@ -462,7 +462,7 @@ test('ready-made messages fit the person and the status', async () => {
   assert.ok(emailLink('a@b.test?bcc=x@y.test', { subject: 's', text: 't' }).startsWith('mailto:a@b.test%3Fbcc%3Dx%40y.test?subject=s'));
 });
 
-test('the results page counts each month', async () => {
+test('the results on the websites page count each month', async () => {
   const { monthlyResults } = await import('../lib/pipeline.js');
   const before = (await monthlyResults())[0];
   await db.saveScan(scanOf('results.test', 50));
@@ -479,5 +479,18 @@ test('the results page counts each month', async () => {
   assert.equal(added((await monthlyResults())[0]).won, 0);
   const january = (await monthlyResults(Date.parse('2027-01-31T20:00:00Z'))).map((m) => m.month);
   assert.deepEqual([january[0], january.at(-1)], ['2027-02', '2026-03'], 'months follow Indian time and cross the new year');
-  assert.match(await see('/admin?view=results'), /Clients won/);
+  const page = await see('/admin?view=websites');
+  assert.match(page, /Clients won[\s\S]*All 12 months/);
+  assert.ok(!page.includes('view=results'));
+  assert.ok(!(await see('/admin?view=websites&q=tara')).includes('Clients won'), 'a search shows only the list');
+  assert.equal((await admin.GET(request('/admin?view=results'))).headers.get('location'), '/admin?view=websites');
+});
+
+test('the menu groups the DPDP pages, and keeps Team for owners', async () => {
+  const { page } = await import('../lib/admin-view.js');
+  const nav = (owner) => page('x', 'today', { owner, user: 'A' }, '').match(/<nav[\s\S]*<\/nav>/)[0];
+  const [, dpdp, cold] = nav(true).split('class="parent"');
+  assert.match(dpdp, /DPDP<[\s\S]*Today[\s\S]*Websites[\s\S]*Data requests/);
+  assert.match(cold, /Cold Emails<[\s\S]*Nothing here yet[\s\S]*class="alone"[\s\S]*Team/);
+  assert.doesNotMatch(nav(false), /Team/);
 });

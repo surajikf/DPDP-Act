@@ -21,7 +21,7 @@ export default function DataRequest() {
       if (response.ok) {
         setSent(true);
         form.reset();
-        setMessage('We have received your request and will reply by email.');
+        setMessage('We have received your request and will reply by email within 90 days.');
       } else {
         setMessage(data.error || (response.status >= 500 ? 'Something went wrong on our side. Please try again in a minute.' : 'Please check the form and try again.'));
       }
@@ -35,14 +35,15 @@ export default function DataRequest() {
     <>
       <h1>Data requests and grievances</h1>
       <form onSubmit={submit} className="card">
-        <p>We use these details only to answer your request. See our <a href={withBase('/privacy')}>Privacy Policy</a>.</p>
-        <label>Email<input name="email" type="email" required maxLength={200} /></label>
+        <p>We use these details only to answer your request, within 90 days. See our <a href={withBase('/privacy')}>Privacy Policy</a>.</p>
+        <label>Email (the one you gave us)<input name="email" type="email" required maxLength={200} autoComplete="email" /></label>
         <label>Request
           <select name="type">
             <option value="access">See my data</option>
             <option value="correct">Correct my data</option>
             <option value="erase">Erase my data</option>
             <option value="withdraw">Withdraw consent</option>
+            <option value="nominate">Nominate someone to act for me</option>
             <option value="grievance">Raise a grievance</option>
           </select>
         </label>
