@@ -158,17 +158,23 @@ await db.saveScan(scanOf('www.ikf.co.in', 40));
 const { token, id: ashaId } = await leadOf('shop.test', 'Asha', { phone: '+91 90000 00000' });
 await leadOf('mail.test', 'Ravi');
 
-test('the first page puts the hottest enquiry first, then every website, and leaves our own site out', async () => {
-  const html = await see('/admin');
-  assert.match(html, /2 calls to make/);
+test('the first tab lists every website, the others one step each, and our own site is left out', async () => {
+  const html = await see('/admin?show=calls');
+  assert.match(html, /Call now <b>2<\/b>/);
   assert.ok(html.indexOf('shop.test') < html.indexOf('mail.test'));
   assert.match(html, /Low score and left a phone number/);
   assert.match(html, /href="tel:\+919000000000"/);
-  assert.match(html, /site=mail\.test[\s\S]*Left an email address, no phone[\s\S]*site=quiet\.test[\s\S]*Add contact/, 'calls first, then the rest');
+  assert.match(html, /Start here[\s\S]*site=shop\.test[\s\S]*site=mail\.test[\s\S]*Left an email address, no phone/);
+  const all = await see('/admin');
+  assert.ok(['shop.test', 'mail.test', 'quiet.test'].every((host) => all.includes(`site=${host}`)) && !all.includes('Start here'));
+  assert.match(all, /site=quiet\.test[\s\S]*Form not filled[\s\S]*Add contact/);
+  assert.ok(!all.includes('site=ikf.co.in'));
   assert.match(html, /Ours and ignored 1/);
+  const sizes = [...html.matchAll(/<a href="[^"]*"(?: aria-current="true")?>(All websites|Call now|Call later|No contact yet|Finished) <b>(\d+)<\/b><\/a>/g)].map((m) => Number(m[2]));
+  assert.equal(sizes[0], sizes.slice(1).reduce((a, b) => a + b, 0), 'every website is in one step, so the numbers add up');
   const calls = await see('/admin?show=calls');
   assert.ok(calls.includes('site=mail.test') && !calls.includes('site=quiet.test'));
-  assert.ok(!(await see('/admin?sort=recent')).includes('Start here'), 'another order is a plain list');
+  assert.ok(!(await see('/admin?show=calls&sort=recent')).includes('Start here'), 'another order is a plain list');
   assert.ok(!html.includes('site=ikf.co.in'));
 });
 
@@ -194,7 +200,7 @@ test('one list shows who filled in the form and who only checked', async () => {
   const unfilled = await see('/admin?view=websites&show=unfilled');
   assert.ok(row(unfilled, 'quiet.test') && !row(unfilled, 'shop.test'));
   assert.ok(!all.includes('view=enquiries'));
-  assert.equal((await admin.GET(request('/admin?view=enquiries'))).headers.get('location'), '/admin?show=filled');
+  assert.equal((await admin.GET(request('/admin?view=enquiries'))).headers.get('location'), '/admin?who=filled');
   assert.match(await see('/admin?format=csv'), /"quiet\.test"[^\n]*"Not filled"/);
 });
 
@@ -219,11 +225,11 @@ const today = istStamp(new Date().toISOString()).slice(0, 10);
 test('one tap after a call sets the status, the next call and the history', async () => {
   const tap = (outcome, extra) => post({ kind: 'call', host: 'shop.test', outcome, ...extra });
   const saved = async () => db.followupOf('shop.test');
-  assert.equal((await tap('noanswer', { back: 'list' })).headers.get('location'), '/admin?ok=call');
+  assert.equal((await tap('noanswer', { back: 'list' })).headers.get('location'), '/admin?show=calls&ok=call');
   assert.equal((await saved()).status, 'called');
   assert.ok((await saved()).next_call > today);
   assert.equal((await saved()).owner, 'Priya', 'the caller looks after it from now on');
-  assert.match(await see('/admin?show=planned'), /Planned calls 1[\s\S]*site=shop\.test/);
+  assert.match(await see('/admin?show=planned'), /Call later <b>1<\/b>[\s\S]*site=shop\.test/);
   await tap('interested', { note: 'Spoke to <Asha>', next_call: '2099-01-01' });
   assert.equal((await saved()).next_call, '2099-01-01');
   await tap('noanswer');
@@ -254,7 +260,7 @@ test('a date can be overdue, and a new enquiry is never hidden under Won', async
   assert.equal((await plan()).status, 303, 'an old date may stay while something else changes');
   assert.match(await see('/admin?site=shop.test'), /Looked after by Ravi\./);
   await plan({ status: 'won', next_call: '' });
-  assert.match(await see('/admin'), /1 call to make/);
+  assert.match(await see('/admin?show=calls'), /Call now <b>1<\/b>/);
   await new Promise((resolve) => setTimeout(resolve, 5));
   const { id } = await leadOf('shop.test', 'Second');
   assert.match(await see('/admin'), /New enquiry after you marked this Won/);
@@ -471,7 +477,7 @@ test('the results on the websites page count each month', async () => {
   const january = (await monthlyResults(Date.parse('2027-01-31T20:00:00Z'))).map((m) => m.month);
   assert.deepEqual([january[0], january.at(-1)], ['2027-02', '2026-03'], 'months follow Indian time and cross the new year');
   const page = await see('/admin?view=websites');
-  assert.match(page, /clients won[\s\S]*All 12 months/);
+  assert.match(page, /clients? won<[\s\S]*All 12 months/);
   assert.ok(!page.includes('view=results'));
   assert.ok(!(await see('/admin?view=websites&q=tara')).includes('Clients won'), 'a search shows only the list');
   assert.equal((await admin.GET(request('/admin?view=results'))).headers.get('location'), '/admin');
@@ -499,4 +505,17 @@ test('a result button says what will happen before it saves', async () => {
   assert.match(button, /data-ask-day="Wed, 20 Jan"/);
   assert.doesNotMatch(button, /data-ask-date/);
   assert.match(askButton('meeting', 'Meeting', { title: 'x', will: ['<b>'], needsDate: true }), /&lt;b&gt;[\s\S]*data-ask-date/);
+});
+
+test('a website page names the next step, and what follows', async () => {
+  await db.saveScan(scanOf('steps.test', 40));
+  const next = async () => (await see('/admin?site=steps.test')).match(/<div class="next[^"]*"><div>([\s\S]*?)<\/div>/)[1];
+  assert.match(await next(), /find a phone number or email[\s\S]*moves to “Call now”/);
+  assert.match(await see('/admin?site=steps.test'), /num now"><i>1<\/i>Who to call[\s\S]*Form not filled/);
+  await post({ kind: 'contact-add', host: 'steps.test', form: 'contact-new', name: 'Uma', phone: '98765 43210', email: '' });
+  assert.match(await next(), /Call Uma\. Then save what happened/);
+  await post({ kind: 'call', host: 'steps.test', outcome: 'callback' });
+  assert.match(await next(), /Next call: [\s\S]*Nothing to do until then/);
+  await post({ kind: 'call', host: 'steps.test', outcome: 'won' });
+  assert.match(await next(), /became a client[\s\S]*Nothing more to do/);
 });

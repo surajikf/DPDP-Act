@@ -130,7 +130,7 @@ async function show(request, { name: user, owner }) {
   if (query.get('site')) return showSite(sites, query.get('site'), ctx);
   // These were pages of their own before. Saved links to them still work.
   if (view === 'results') return go('/admin');
-  if (view === 'enquiries') return go('/admin?show=filled');
+  if (view === 'enquiries') return go('/admin?who=filled');
   if (view === 'add') return html(addPage({ ctx }));
   const [months, alerts] = await Promise.all([monthlyResults(), notices(requests, ctx)]);
   return html(websitesPage({ sites, months, query, notices: alerts, ctx }));
@@ -176,7 +176,7 @@ const SITE_CHANGES = {
     await saveFollowup({ host: site.host, ...after, owner: site.owner || user });
     if (note) await addNote(site.host, note, { author: user });
     await addNote(site.host, `${callLine(outcome)}${after.nextCall ? ` Next call ${dayText(after.nextCall)}.` : ''}`, { author: user, kind: 'log' });
-    return form.get('back') === 'list' ? '/admin?ok=call' : onSite(site.host, 'call');
+    return form.get('back') === 'list' ? '/admin?show=calls&ok=call' : onSite(site.host, 'call');
   },
   async followup({ form, user, site }) {
     const status = String(form.get('status'));
