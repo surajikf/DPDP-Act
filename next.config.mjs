@@ -2,6 +2,7 @@
 // the compact Chrome used on Vercel (compressed files), and Playwright, which reads files
 // such as browsers.json by path when it starts.
 const chromiumFiles = ['./node_modules/@sparticuz/chromium/**', './node_modules/playwright-core/**'];
+const reportFonts = ['./assets/fonts/**']; // read by path when a report PDF is made
 
 // BASE_PATH=/dpdp-check serves the whole checker under that path, for running it inside
 // another website (see INTEGRATION.md). Leave it empty on its own domain. Read at build time.
@@ -13,7 +14,7 @@ export default {
   serverExternalPackages: ['playwright-core', '@sparticuz/chromium', '@libsql/client', 'postgres'],
   outputFileTracingIncludes: {
     '/api/scan': chromiumFiles,
-    '/api/report/**': chromiumFiles,
+    '/api/report/**': [...chromiumFiles, ...reportFonts],
   },
   poweredByHeader: false,
   async headers() {

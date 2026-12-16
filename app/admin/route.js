@@ -5,7 +5,7 @@ import { clean, escapeHtml as e, isEmail } from '../../lib/http.js';
 import { currentUser, googleOn, safeNext, sameOrigin, signOutCookie } from '../../lib/admin-auth.js';
 import { dayText, istDay, istStamp } from '../../lib/dates.js';
 import { afterCall, callLine, loadSites, monthlyResults, OUTCOMES, STATUSES, statusLine } from '../../lib/pipeline.js';
-import { addPage, ago, chosenWebsites, confirmPage, loginPage, menuCounts, messagePage, requestsPage, sitePage, teamPage, todayPage, websitesPage } from '../../lib/admin-view.js';
+import { addPage, ago, chosenWebsites, confirmPage, loginPage, menuCounts, messagePage, requestsPage, sitePage, teamPage, websitesPage } from '../../lib/admin-view.js';
 import { coldLink, chosenLeads, leadPage, leadsPage, rupees } from '../../lib/cold-view.js';
 import { afterContact, milestones, COLD, COLD_OUTCOMES, coldMark, coldNext, coldWaiting, conversation, facts, loadCold, pushStatus, syncCold, syncDue } from '../../lib/cold.js';
 import { coldResults } from '../../lib/cold-results.js';
@@ -128,12 +128,12 @@ async function show(request, { name: user, owner }) {
   if (view === 'requests') return html(requestsPage({ requests, sites, cold, ctx }));
   if (view === 'team') return owner ? html(teamPage({ team, ctx })) : html(ownersOnly(ctx), 403);
   if (query.get('site')) return showSite(sites, query.get('site'), ctx);
-  if (view === 'websites') return html(websitesPage({ sites, months: await monthlyResults(), query, ctx }));
   // These were pages of their own before. Saved links to them still work.
-  if (view === 'results') return go('/admin?view=websites');
-  if (view === 'enquiries') return go('/admin?view=websites&show=filled');
+  if (view === 'results') return go('/admin');
+  if (view === 'enquiries') return go('/admin?show=filled');
   if (view === 'add') return html(addPage({ ctx }));
-  return html(todayPage({ sites, notices: await notices(requests, ctx), ctx }));
+  const [months, alerts] = await Promise.all([monthlyResults(), notices(requests, ctx)]);
+  return html(websitesPage({ sites, months, query, notices: alerts, ctx }));
 }
 
 // ---------- Changes ----------
@@ -176,7 +176,7 @@ const SITE_CHANGES = {
     await saveFollowup({ host: site.host, ...after, owner: site.owner || user });
     if (note) await addNote(site.host, note, { author: user });
     await addNote(site.host, `${callLine(outcome)}${after.nextCall ? ` Next call ${dayText(after.nextCall)}.` : ''}`, { author: user, kind: 'log' });
-    return form.get('back') === 'today' ? '/admin?ok=call' : onSite(site.host, 'call');
+    return form.get('back') === 'list' ? '/admin?ok=call' : onSite(site.host, 'call');
   },
   async followup({ form, user, site }) {
     const status = String(form.get('status'));
@@ -208,7 +208,7 @@ const SITE_CHANGES = {
   },
   async 'contact-delete'({ site, id }) {
     await deleteContact(id, site.host);
-    return await stillThere(site.host) ? onSite(site.host, 'deleted-contact') : '/admin?view=websites&ok=deleted-contact';
+    return await stillThere(site.host) ? onSite(site.host, 'deleted-contact') : '/admin?ok=deleted-contact';
   },
   async 'lead-edit'({ form, site, id }) {
     if (!site.leads.some((l) => l.id === id)) return null;
@@ -220,12 +220,12 @@ const SITE_CHANGES = {
     await deleteLead(id);
     // Notes can hold the person's details, so they go with a website's last enquiry.
     if (site.leads.length === 1) await deleteNotesFor(site.host);
-    return await stillThere(site.host) ? onSite(site.host, 'deleted-lead') : '/admin?view=websites&ok=deleted-lead';
+    return await stillThere(site.host) ? onSite(site.host, 'deleted-lead') : '/admin?ok=deleted-lead';
   },
   async 'site-delete'({ site }) {
     for (const l of site.leads) await deleteLead(l.id);
     await deleteSite(site.host, site.scans.map((s) => s.id));
-    return '/admin?view=websites&ok=deleted-site';
+    return '/admin?ok=deleted-site';
   },
 };
 const stillThere = async (host) => (await loadSites()).some((s) => s.host === host);

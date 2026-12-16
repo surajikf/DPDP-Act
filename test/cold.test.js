@@ -15,7 +15,7 @@ const at = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
 const lead = (email, more) => ({ id: email, email, first_name: 'Ravi', last_name: 'Shah', company_name: 'Shah Pumps', website: 'https://www.shahpumps.test/', campaign: 'c1', lt_interest_status: 1,
   timestamp_created: at(900), timestamp_last_reply: at(50), timestamp_last_contact: at(60), timestamp_last_interest_change: at(50), payload: { Service: 'Website' }, ...more });
 const fake = {
-  down: false, updates: [], asked: [],
+  down: false, updates: [], asked: [], inboxes: ['tanya@ikf-mail.test'],
   leads: [lead('ravi@shahpumps.test'), lead('mina@oldco.test', { first_name: 'Mina', company_name: 'Old Co', website: '', company_domain: 'oldco.test', campaign: 'c2', timestamp_last_contact: at(1), timestamp_last_reply: at(90) }), lead('gone@no.test', { lt_interest_status: -1 })],
   mails: [
     { id: 'm1', lead: 'ravi@shahpumps.test', ue_type: 1, timestamp_email: at(60), from_address_email: 'tanya@ikf-mail.test', subject: 'Your website', body: { html: '<div>Hi Ravi,<br />Open to a call?</div><img src="https://track.test/open.gif">' } },
@@ -34,6 +34,7 @@ globalThis.fetch = async (url, options = {}) => {
   if (fake.down) return Response.json({}, { status: 429 });
   const body = options.body && JSON.parse(options.body);
   if (u.pathname.endsWith('/leads/list')) return Response.json({ items: fake.leads.filter((l) => (body.contacts ? body.contacts.includes(l.email) : l.lt_interest_status === CODE[body.filter])) });
+  if (u.pathname.endsWith('/accounts')) return fake.inboxes ? Response.json({ items: fake.inboxes.map((email) => ({ email })) }) : Response.json({}, { status: 403 });
   if (u.pathname.endsWith('/campaigns/analytics/daily')) return Response.json([{ date: u.searchParams.get('end_date'), sent: 1500, unique_replies: 11 }]);
   if (u.pathname.endsWith('/campaigns/analytics')) { fake.range = u.searchParams; return Response.json([{ campaign_name: 'IKF · Digital Marketing', emails_sent_count: 1200, reply_count_unique: 9 }]); }
   if (u.pathname.endsWith('/campaigns')) return Response.json({ items: [{ id: 'c1', name: 'IKF · Accept-all (all services)' }, { id: 'c2', name: 'IKF · Digital Marketing' }] });
@@ -433,4 +434,22 @@ test('the newest reply is on top, also in Everyone', async () => {
     assert.ok(times.length > 1);
     assert.deepEqual(times, [...times].sort().reverse(), show);
   }
+});
+
+test('only real replies to our own inboxes come in, never warm-up emails', async () => {
+  const positive = { timestamp_last_reply: at(2), timestamp_last_contact: at(3), timestamp_last_interest_change: at(2) };
+  fake.leads.push(lead('warm@pool.test', { ...positive, campaign: null }), lead('tanya@ikf-mail.test', positive), lead('else@where.test', { ...positive, last_contacted_from: 'someone@other-mail.test' }),
+    lead('real@buyer.test', { ...positive, last_contacted_from: 'Tanya@ikf-mail.test' }));
+  const mail = (id, eaccount, text, hours) => ({ id, lead: 'real@buyer.test', eaccount, ue_type: 2, timestamp_email: at(hours), from_address_email: 'real@buyer.test', subject: 'Re: Hello', body: { text } });
+  fake.mails.push(mail('w1', 'tanya@ikf-mail.test', 'Please send a price', 2), mail('w2', 'someone@other-mail.test', 'Warm-up words', 1));
+  await syncCold();
+  for (const email of ['warm@pool.test', 'tanya@ikf-mail.test', 'else@where.test']) assert.equal(await db.getCold(email), undefined, email);
+  const real = await db.getCold('real@buyer.test');
+  assert.equal(real.reply_text, 'Please send a price');
+  assert.doesNotMatch(real.thread, /Warm-up words/);
+  // Without the permission to read the inboxes, the remembered list still counts.
+  fake.inboxes = null;
+  const state = await syncCold();
+  assert.deepEqual([state.error, state.inboxes], ['', ['tanya@ikf-mail.test']]);
+  assert.equal(await db.getCold('else@where.test'), undefined);
 });

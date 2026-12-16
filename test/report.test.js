@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixCount } from '../lib/checks.js';
 import { aboutThem, headingOf, plainDetail } from '../lib/plain.js';
-import { reportHtml } from '../lib/report.js';
 
 const finding = (id, status, weight, effort = 'quick') => ({
   id, area: 'Consent', title: `Title ${id}`, status, weight, effort, severity: weight >= 5 ? 'critical' : 'high',
@@ -22,14 +21,6 @@ test('the answer to the form never carries the fixes', async () => {
   const { readFileSync } = await import('node:fs');
   const route = readFileSync('app/api/lead/route.js', 'utf8');
   assert.match(route, /Response\.json\(\{ token, total: fixCount\(result\.findings\) \}\)/);
-});
-
-test('the client PDF has every fix, in plain words', () => {
-  const html = reportHtml({
-    finalUrl: 'https://example.in/', scannedAt: '2026-12-10T10:00:00Z', score: 40, grade: 'D', areas: [], findings, pagesChecked: ['https://example.in/'],
-  });
-  for (const f of findings.filter((x) => x.status === 'fail' || x.status === 'review')) assert.ok(html.includes(f.fix), f.id);
-  assert.doesNotMatch(html, /undefined|penalty band|Confidence|severity/i);
 });
 
 test('headings say what is wrong, without code names', () => {

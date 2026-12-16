@@ -13,7 +13,7 @@ Needs Node 22.13 or newer and Chrome or Edge (or BROWSER_PATH). Enquiries: /admi
 
 ## Admin and emails
 
-Every check, enquiry and data request is kept in `/admin`, where the sales team plans calls, adds contacts and notes, sends ready-made WhatsApp and email messages, and opens the PDF reports. The Results page counts checks, enquiries, calls and clients won each month. Emails are sent through a small Google Apps Script: see [email-script/SETUP.md](email-script/SETUP.md).
+Every check, enquiry and data request is kept in `/admin`, where the sales team plans calls, adds contacts and notes, sends ready-made WhatsApp and email messages, and opens the report PDF. The Results page counts checks, enquiries, calls and clients won each month. Emails are sent through a small Google Apps Script: see [email-script/SETUP.md](email-script/SETUP.md).
 
 To put it online on Vercel or a VPS, see [DEPLOY.md](DEPLOY.md). To add it inside the IKF website at www.ikf.co.in/dpdp-check, see [INTEGRATION.md](INTEGRATION.md).
 
