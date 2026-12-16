@@ -414,3 +414,14 @@ test('one tap takes someone who was already answered off the list', async () => 
   assert.deepEqual([back.status, back.next_call, back.owner, back.answered_at], ['new', '', '', '']);
   assert.match(await open('?view=cold&show=answer&q=omar'), /Omar Khan/);
 });
+
+test('the filters only offer what makes a difference', async () => {
+  const picks = (html) => html.match(/<div class="picks">[\s\S]*?<\/div>/)[0];
+  let page = await open('?view=cold&show=answer');
+  assert.match(picks(page), /All services[\s\S]*Any time[\s\S]*<option value="urgent" selected>Newest first/);
+  assert.doesNotMatch(picks(page), /campaign|Newest reply first/i);
+  assert.doesNotMatch(page, /Clear the search/);
+  page = await open('?view=cold&show=every&service=Website&want=price');
+  assert.match(page, /name="want" value="price"/, 'the other choices stay');
+  assert.match(page, /class="on"[\s\S]*in this list[\s\S]*Clear the search and filters/);
+});

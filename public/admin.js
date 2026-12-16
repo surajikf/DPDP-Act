@@ -52,6 +52,12 @@
     field.dispatchEvent(new Event('input', { bubbles: true }));
   });
 
+  // A filter shows its result at once. What was typed in the search still looks through everyone.
+  document.addEventListener('change', (event) => {
+    const form = event.target.closest('form[data-auto]');
+    if (form && event.target.matches('select')) form.requestSubmit(form.elements.q.value.trim() ? form.elements.find : undefined);
+  });
+
   // Copy a ready-made link. The buttons stay hidden without JavaScript, because they need it.
   document.querySelectorAll('[data-copy]').forEach((button) => {
     button.hidden = false;
@@ -98,7 +104,7 @@
         const when = tail.querySelector('[data-checked]');
         if (when && checked) when.textContent = checked;
         if (mark === tail.dataset.fresh) return;
-        const busy = scrollY > 80 || document.querySelector('dialog[open], :popover-open, .filters details[open]') || document.activeElement?.matches('input, select, textarea') || document.querySelector('#q')?.value;
+        const busy = scrollY > 80 || document.querySelector('dialog[open], :popover-open') || document.activeElement?.matches('input, select, textarea') || document.querySelector('#q')?.value;
         if (!busy) { show(); return; }
         const button = document.createElement('button');
         button.type = 'button';
