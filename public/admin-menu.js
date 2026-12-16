@@ -5,8 +5,7 @@
   const read = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
   const keep = (key, value) => { try { localStorage.setItem(key, value); } catch { /* private window */ } };
 
-  // Until someone chooses, a narrow window starts with the small menu.
-  root.dataset.menu = read('admin-menu') || (matchMedia('(max-width: 1060px)').matches ? 'small' : 'full');
+  root.dataset.menu = read('admin-menu') || 'full';
 
   // Tells screen readers and the tooltip what the button does now.
   function label() {

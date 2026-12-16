@@ -509,8 +509,10 @@ test('the menu groups the DPDP pages, and keeps Team for owners', async () => {
   assert.match(dpdp, /DPDP<[\s\S]*Calls to make[\s\S]*>2<span class="unit"> to call<[\s\S]*All websites[\s\S]*Data requests/);
   assert.match(cold, /Cold Emails<[\s\S]*Email replies[\s\S]*>10<span class="unit"> waiting<[\s\S]*class="alone"[\s\S]*Team/);
   assert.doesNotMatch(nav(false), /Team/);
-  // On a phone: the daily work at the bottom, and the rest behind Menu with its own number.
-  const bar = page('x', 'team', { owner: true, user: 'A', counts: { today: 2, cold: 10, requests: 1, team: 2 } }, '').match(/<div class="bar"[\s\S]*?<\/button>/)[0];
-  assert.match(bar, /Calls to make[\s\S]*Email replies[\s\S]*popovertarget="menu" class="here"[\s\S]*Menu[\s\S]*>3<span/);
+  // On phones and tablets: the daily work in a bar, and the rest behind Menu with its own number.
+  const html = page('x', 'team', { owner: true, user: 'A', counts: { today: 2, cold: 10, requests: 1, team: 2 } }, '');
+  const bar = html.match(/<div class="bar"[\s\S]*?<\/div>/)[0];
+  assert.match(bar, /Calls to make[\s\S]*Email replies/);
+  assert.match(html, /class="open here" popovertarget="menu"[\s\S]*?Menu[\s\S]*?>3<span/);
   assert.doesNotMatch(bar, /All websites|Results|Team/);
 });

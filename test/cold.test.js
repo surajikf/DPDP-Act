@@ -91,6 +91,14 @@ test('services and statuses are understood', () => {
   assert.equal(statusFrom(0, 'met'), 'met', 'an unknown number changes nothing');
 });
 
+test('what they want is read from their own words, not from the signature', async () => {
+  const { wantOf } = await import('../lib/cold.js');
+  const cases = { 'Please call me after 4 pm': 'call', 'Let schedule call on Friday': 'call', 'Share your contact number': 'number', 'Kindly send the cost proposal': 'price', 'INFORM CHARGES': 'price',
+    'Our IT head will connect with you': 'colleague', 'Arrange a VC please': 'meet', 'Could you share some case studies?': 'work', 'Send your ideas by email': 'details', Sure: 'other', '': 'other', 'Hi Tanya,\n\nThanks for reaching out.\nPlease share some examples': 'work',
+    'Sure\n\nRegards,\nRavi\nPlease call on 98765 43210': 'other' };
+  assert.deepEqual(Object.fromEntries(Object.keys(cases).map((said) => [said, wantOf(said)])), cases);
+});
+
 test('whoever waits for our reply comes first', () => {
   const l = { status: 'new', replied: at(5), contacted: at(9), touched: '', updated: '', next_call: '' };
   assert.equal(coldNext(l).rank, 100);
@@ -379,4 +387,30 @@ test('a notice from Instantly brings the reply in and tells the sales team once'
     globalThis.fetch = before;
     delete process.env.MAIL_WEBHOOK_URL;
   }
+});
+
+test('one tap takes someone who was already answered off the list', async () => {
+  const EMAIL = 'omar@tapdone.test';
+  const wrote = new Date(Date.now() - 4 * 86_400_000).toISOString();
+  fake.leads.push(lead(EMAIL, { first_name: 'Omar', last_name: 'Khan', company_name: 'Tap Done', timestamp_last_reply: wrote, timestamp_last_contact: at(200) }));
+  fake.mails.push({ id: 'o1', lead: EMAIL, ue_type: 2, timestamp_email: wrote, from_address_email: EMAIL, body: { text: 'What are your charges?' } });
+  await syncCold();
+  let page = await open('?view=cold&show=answer&q=omar');
+  assert.match(page, /Wants a price[\s\S]*Waiting 4 days/);
+  assert.equal(page.split('Answer these people').length, 2, 'each list has one button');
+  assert.match(await open('?view=cold&show=answer&want=price'), /Omar Khan/);
+  assert.doesNotMatch(await open('?view=cold&show=answer&want=colleague'), /Omar Khan/);
+  const r = await send({ kind: 'cold-answered', email: EMAIL });
+  assert.match(r.headers.get('location'), /show=answer&done=omar%40tapdone.test$/);
+  const l = await db.getCold(EMAIL);
+  assert.equal(l.status, 'contacted');
+  assert.ok(l.next_call && l.owner && l.answered_at, 'a reminder is set and someone looks after it');
+  page = await open('?view=cold&show=answer&q=omar');
+  assert.doesNotMatch(page, /Omar Khan/);
+  assert.match(await open('?view=cold&show=waiting&q=omar'), /Omar Khan/);
+  assert.match(await open(`?view=cold&show=answer&done=${EMAIL}`), /Omar Khan is saved as answered[\s\S]*Undo/);
+  await send({ kind: 'cold-unanswered', email: EMAIL });
+  const back = await db.getCold(EMAIL);
+  assert.deepEqual([back.status, back.next_call, back.owner, back.answered_at], ['new', '', '', '']);
+  assert.match(await open('?view=cold&show=answer&q=omar'), /Omar Khan/);
 });

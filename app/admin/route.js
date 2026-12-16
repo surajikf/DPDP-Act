@@ -271,6 +271,20 @@ const LEAD_CHANGES = {
     await addNote(noteKey(l.email), `Result: ${COLD_OUTCOMES[outcome].label}.${after.nextCall ? ` ${outcome === 'meeting' ? 'Meeting' : 'Next call'} ${dayText(after.nextCall)}.` : ''}`, { author: user, kind: 'log' });
     return onLead(l.email, told ? 'call' : 'later');
   },
+  // One tap in the list, for someone who was answered from another phone or mailbox.
+  async 'cold-answered'({ user, lead: l }) {
+    const now = new Date().toISOString();
+    const open = l.status === 'new' || l.status === 'contacted';
+    const told = await saveLeadWork(l, { status: l.status === 'new' ? 'contacted' : l.status, ...(open && { next_call: afterContact('callback', l.status).nextCall }), owner: l.owner || user, touched: now, answered_at: l.answered_at || now });
+    await addNote(noteKey(l.email), 'Marked as already answered.', { author: user, kind: 'log' });
+    return `/admin?view=cold&show=answer&done=${encodeURIComponent(l.email)}${told ? '' : '&ok=later'}`;
+  },
+  async 'cold-unanswered'({ user, lead: l }) {
+    const first = l.touched && l.answered_at === l.touched; // the tap was the first thing we did for them
+    await saveLeadWork(l, { touched: '', next_call: '', ...(first && { answered_at: '', ...(l.status === 'contacted' && { status: 'new' }), ...(l.owner === user && { owner: '' }) }) });
+    await addNote(noteKey(l.email), 'Not answered yet: the tap was undone.', { author: user, kind: 'log' });
+    return '/admin?view=cold&show=answer';
+  },
   async 'cold-edit'({ form, user, lead: l }) {
     const status = String(form.get('status'));
     if (!Object.hasOwn(COLD, status)) throw new Refused('cold-edit', 'Choose a status.');
