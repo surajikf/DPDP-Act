@@ -5,9 +5,9 @@ import { clean, escapeHtml as e, isEmail } from '../../lib/http.js';
 import { currentUser, googleOn, safeNext, sameOrigin, signOutCookie } from '../../lib/admin-auth.js';
 import { dayText, istDay, istStamp } from '../../lib/dates.js';
 import { afterCall, callLine, loadSites, monthlyResults, OUTCOMES, STATUSES, statusLine } from '../../lib/pipeline.js';
-import { addPage, chosenWebsites, confirmPage, loginPage, menuCounts, messagePage, requestsPage, sitePage, teamPage, todayPage, websitesPage } from '../../lib/admin-view.js';
+import { addPage, ago, chosenWebsites, confirmPage, loginPage, menuCounts, messagePage, requestsPage, sitePage, teamPage, todayPage, websitesPage } from '../../lib/admin-view.js';
 import { coldLink, chosenLeads, leadPage, leadsPage, rupees } from '../../lib/cold-view.js';
-import { afterContact, milestones, COLD, COLD_OUTCOMES, coldNext, coldWaiting, conversation, facts, loadCold, pushStatus, syncCold, syncDue } from '../../lib/cold.js';
+import { afterContact, milestones, COLD, COLD_OUTCOMES, coldMark, coldNext, coldWaiting, conversation, facts, loadCold, pushStatus, syncCold, syncDue } from '../../lib/cold.js';
 import { coldResults } from '../../lib/cold-results.js';
 import { outcomesPage } from '../../lib/cold-results-view.js';
 import { PHONE_HELP, validPhone } from '../../lib/phone.js';
@@ -20,7 +20,7 @@ export const maxDuration = 60;
 
 // Nothing from other websites may run here, and these pages may not be put inside others.
 // Pictures are allowed because the copies of sent emails show the IKF logo.
-const CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: https:; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: https:; frame-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 const html = (body, status = 200, headers = {}) => new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, ...headers } });
 const go = (path, headers = {}) => new Response(null, { status: 303, headers: { Location: withBase(path), 'Cache-Control': 'no-store', ...headers } });
 
@@ -97,6 +97,12 @@ async function showLeads(cold, query, ctx) {
   } else if (await syncDue(state)) later(syncCold);
   return html(leadsPage({ leads: cold, state, on: instantlyOn(), query, ctx }));
 }
+// An open Email replies page asks this every minute. Asking also copies from Instantly when it is time.
+async function freshLeads(cold) {
+  const state = await coldState();
+  if (await syncDue(state)) later(syncCold);
+  return Response.json({ mark: coldMark(cold), checked: state.synced ? ago(state.synced) : '' }, { headers: { 'Cache-Control': 'no-store' } });
+}
 async function showLead(email, { sites, cold, ctx }, status = 200) {
   const kept = await getCold(email);
   if (!kept) return html(messagePage('That lead is not here', 'It may have been deleted, or the address has a typing mistake.', ctx), 404);
@@ -114,6 +120,7 @@ async function show(request, { name: user, owner }) {
   const view = query.get('view');
   const [sites, requests, team, cold] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : [], loadCold()]);
   const ctx = { user, owner, counts: menuCounts(sites, requests, team, coldWaiting(cold)), ok: query.get('ok') };
+  if (view === 'cold' && query.get('format') === 'fresh') return freshLeads(cold);
   if (view === 'cold') return query.get('format') === 'csv' ? csvFile('leads', LEAD_COLUMNS, chosenLeads(cold, query, user).list) : showLeads(cold, query, ctx);
   if (view === 'outcomes') return html(outcomesPage({ results: await coldResults(cold, query.get('period')), ctx }));
   if (query.get('lead')) return showLead(clean(query.get('lead'), 200).toLowerCase(), { sites, cold, ctx });

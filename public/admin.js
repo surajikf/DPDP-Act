@@ -82,6 +82,40 @@
   });
   addEventListener('beforeunload', (event) => { if (edited.size) event.preventDefault(); });
 
+  // The Email replies page looks for new replies every minute while it is open. It shows them by
+  // itself when nobody is in the middle of something, and with a button otherwise.
+  const tail = document.querySelector('[data-fresh]');
+  if (tail) {
+    const show = () => { const url = new URL(location.href); url.searchParams.delete('ok'); location.replace(url); };
+    let asked = Date.now();
+    const look = async () => {
+      if (document.hidden || document.querySelector('.fresh')) return;
+      asked = Date.now();
+      try {
+        const answer = await fetch(tail.dataset.from, { headers: { Accept: 'application/json' } });
+        if (!answer.ok || !answer.headers.get('content-type')?.includes('json')) return;
+        const { mark, checked } = await answer.json();
+        const when = tail.querySelector('[data-checked]');
+        if (when && checked) when.textContent = checked;
+        if (mark === tail.dataset.fresh) return;
+        const busy = scrollY > 80 || document.querySelector('dialog[open], :popover-open, .filters details[open]') || document.activeElement?.matches('input, select, textarea') || document.querySelector('#q')?.value;
+        if (!busy) { show(); return; }
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'fresh';
+        button.textContent = 'This list has changed. Show the new one';
+        button.addEventListener('click', show);
+        const status = document.createElement('div');
+        status.setAttribute('role', 'status');
+        document.getElementById('main').prepend(status);
+        status.append(button);
+      } catch { /* no connection: the next look tries again */ }
+    };
+    setTimeout(look, 20_000);
+    setInterval(look, 60_000);
+    document.addEventListener('visibilitychange', () => { if (Date.now() - asked > 20_000) look(); });
+  }
+
   // Numbers count up once. The page already holds the final number, so nothing depends on this.
   if (matchMedia('(prefers-reduced-motion: no-preference)').matches && !document.hidden) {
     document.querySelectorAll('[data-count]').forEach((node) => {

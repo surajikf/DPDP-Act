@@ -303,3 +303,21 @@ test('only owners can delete a lead, and it does not come back', async () => {
   assert.deepEqual(await db.notesFor(`cold:${RAVI}`), []);
   assert.doesNotMatch(await open('?view=cold'), /Ravi/);
 });
+
+test('new replies are on top, and an open page is told when the list changes', async () => {
+  const { coldMark, loadCold, syncDue } = await import('../lib/cold.js');
+  const person = { name: 'Old', company: '', campaign_id: '', status: 'new', updated: at(1), contacted: '', positive: '' };
+  await db.insertCold({ ...person, email: 'older@list.test', replied: at(300) });
+  const before = JSON.parse(await open('?view=cold&format=fresh'));
+  await db.insertCold({ ...person, name: 'New', email: 'newest@list.test', replied: at(0.01) });
+  const list = (await loadCold()).map((l) => l.email);
+  assert.ok(list.indexOf('newest@list.test') < list.indexOf('older@list.test'));
+  const after = JSON.parse(await open('?view=cold&format=fresh'));
+  assert.notEqual(after.mark, before.mark);
+  assert.equal(after.mark, coldMark(await loadCold()));
+  assert.match(await open('?view=cold'), new RegExp(`data-fresh="${after.mark}"`));
+  const waited = await open('?view=cold&sort=waited');
+  assert.ok(waited.indexOf('lead=older') < waited.indexOf('lead=newest'));
+  assert.equal(await syncDue({ synced: new Date().toISOString() }), false, 'Instantly is not asked again at once');
+  assert.doesNotMatch(await open('?view=cold&format=fresh', 'x=1'), /"mark"/);
+});
