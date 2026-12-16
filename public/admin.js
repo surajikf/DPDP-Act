@@ -1,30 +1,58 @@
 // Small helpers for the admin. Every form also works without this file.
 (() => {
-  // Ask before deleting. Without this script the server shows its own confirm page.
+  // Ask before deleting, and before saving a result. Without this script the server shows its own
+  // confirm page for deleting. The safe button has the focus, so a stray Enter changes nothing.
   const box = document.createElement('dialog');
-  box.innerHTML = '<form method="dialog"><h2></h2><p></p><div class="actions"><button value="" class="light" autofocus>Keep it</button><button value="yes" class="danger"></button></div></form>';
-  let waiting = null;
+  box.innerHTML = '<form method="dialog"><h2 id="ask-title"></h2><div id="ask-text"></div><div class="actions"><button value="" class="light" autofocus></button><button value="yes"></button></div></form>';
+  box.setAttribute('role', 'alertdialog');
+  box.setAttribute('aria-labelledby', 'ask-title');
+  box.setAttribute('aria-describedby', 'ask-text');
+  let agreed = null;
   box.addEventListener('close', () => {
-    if (box.returnValue === 'yes' && waiting) {
-      waiting.elements.sure.value = '1';
-      waiting.submit();
-    }
-    waiting = null;
+    if (box.returnValue === 'yes') agreed?.();
+    agreed = null;
   });
+  function ask({ title, lines, yes, no, danger = false }, then) {
+    if (!box.isConnected) document.body.append(box);
+    box.querySelector('h2').textContent = title;
+    const list = document.createElement(lines.length > 1 ? 'ul' : 'p');
+    if (lines.length > 1) list.append(...lines.map((line) => Object.assign(document.createElement('li'), { textContent: line })));
+    else list.textContent = lines[0];
+    box.querySelector('#ask-text').replaceChildren(...(lines.length > 1 ? [Object.assign(document.createElement('p'), { textContent: 'What will happen:' })] : []), list);
+    const [keep, go] = box.querySelectorAll('button');
+    keep.textContent = no;
+    go.textContent = yes;
+    go.className = danger ? 'danger' : '';
+    agreed = then;
+    box.returnValue = '';
+    box.showModal();
+  }
+  const dayText = (day) => new Date(`${day}T12:00:00+05:30`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+  let sure = null; // the result button that was agreed to
 
   document.addEventListener('submit', (event) => {
     const form = event.target;
     if (form.dataset.confirm && form.elements.sure && form.elements.sure.value !== '1') {
       event.preventDefault();
-      if (!box.isConnected) document.body.append(box);
-      box.querySelector('h2').textContent = form.dataset.title || 'Are you sure?';
-      box.querySelector('p').textContent = form.dataset.confirm;
-      box.querySelector('.danger').textContent = form.dataset.yes || 'Delete';
-      box.setAttribute('aria-label', form.dataset.title || 'Are you sure?');
-      waiting = form;
-      box.returnValue = '';
-      box.showModal();
+      ask({ title: form.dataset.title || 'Are you sure?', lines: [form.dataset.confirm], yes: form.dataset.yes || 'Delete', no: 'Keep it', danger: true }, () => {
+        form.elements.sure.value = '1';
+        form.submit();
+      });
       return;
+    }
+    const button = event.submitter;
+    if (button?.dataset.ask && sure !== button && !form.dataset.sent) {
+      const picked = form.elements.next_call?.value;
+      // A meeting without a date is refused by the server, which says what is missing.
+      if (picked || button.dataset.askDate === undefined) {
+        event.preventDefault();
+        ask({ title: button.dataset.askTitle, lines: button.dataset.ask.replace('{day}', picked ? dayText(picked) : button.dataset.askDay).split('\n'), yes: 'Yes, save', no: 'Cancel' }, () => {
+          sure = button;
+          form.requestSubmit(button);
+          sure = null;
+        });
+        return;
+      }
     }
     if (form.method !== 'post') return;
     // A second tap must not save twice. The pressed button stays enabled until its value is sent.

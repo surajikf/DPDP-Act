@@ -491,3 +491,12 @@ test('the menu groups the DPDP pages, and keeps Team for owners', async () => {
   assert.match(html, /class="open here" popovertarget="menu"[\s\S]*?Menu[\s\S]*?>3<span/);
   assert.doesNotMatch(bar, /Data requests|Results|Team/);
 });
+
+test('a result button says what will happen before it saves', async () => {
+  const { askButton } = await import('../lib/admin-view.js');
+  const button = askButton('noanswer', 'No answer', { title: 'Save “No answer”?', day: '2027-01-20', will: ['shop.test is marked as Called.', 'It comes back on {day}.', false] });
+  assert.match(button, /data-ask="shop\.test is marked as Called\.\nIt comes back on \{day\}\."/);
+  assert.match(button, /data-ask-day="Wed, 20 Jan"/);
+  assert.doesNotMatch(button, /data-ask-date/);
+  assert.match(askButton('meeting', 'Meeting', { title: 'x', will: ['<b>'], needsDate: true }), /&lt;b&gt;[\s\S]*data-ask-date/);
+});
