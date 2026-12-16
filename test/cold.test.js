@@ -114,8 +114,7 @@ test('positive leads are copied with their reply and phone number', async () => 
   const page = await open('?view=cold');
   assert.match(page, /Ravi Shah/);
   assert.match(page, /Yes, call me &lt;script&gt;/);
-  assert.match(page, /1 person is waiting for our answer/);
-  assert.match(page, /Start here[\s\S]*Ravi Shah[\s\S]*Read and answer/);
+  assert.match(page, /Call Ravi Shah first[\s\S]*Call Ravi</, 'someone who asks for a call is called');
   assert.doesNotMatch(page, /gone@no\.test/);
   const everyone = await open('?view=cold&show=every');
   assert.ok(everyone.indexOf('Ravi Shah') < everyone.indexOf('Mina Shah'));
@@ -188,7 +187,7 @@ test('a change is kept and sent again when Instantly is down', async () => {
   assert.deepEqual([l.status, l.value, l.push], ['won', 150000, 1]);
   await syncCold();
   assert.match(await open('?view=cold&show=won'), /too many requests[\s\S]*₹1,50,000/);
-  assert.match(await open('?view=outcomes'), /those show “\?”/, 'the results page still opens');
+  assert.match(await open('?view=outcomes&of=emails'), /those show “\?”/, 'the results page still opens');
   fake.down = false;
   await syncCold();
   l = await db.getCold(RAVI);
@@ -235,15 +234,15 @@ test('a list shows the words without the signature', async () => {
 });
 
 test('the results page shows what was saved', async () => {
-  const page = await open('?view=outcomes');
+  const page = await open('?view=outcomes&of=emails');
   assert.match(page, />1,500<\/strong>/);
-  assert.match(page, /Clients won<\/span>.*?>1<\/b><span class="small muted">₹1,50,000/);
+  assert.match(page, /Became clients<\/span>.*?>1<\/b><span class="small muted">₹1,50,000/);
   assert.match(page, /Vik<\/th>/);
   assert.match(page, /Campaigns no longer in Instantly<\/th><td>300<\/td>/);
   assert.match(fake.range.get('start_date'), /^\d{4}-\d\d-01$/, 'whole days only, because Instantly rounds times down to the day');
   const l = await db.getCold(RAVI);
   assert.ok(l.first_reply && l.answered_at > l.first_reply && l.won_at);
-  for (const p of ['last', 'quarter', 'year', 'nonsense']) assert.match(await open(`?view=outcomes&period=${p}`), /Results of our cold emails/);
+  for (const p of ['last', 'quarter', 'year', 'nonsense']) assert.match(await open(`?view=outcomes&period=${p}`), /from the first email to a new client/);
 });
 
 test('wrong entries are refused and what was typed is kept', async () => {
@@ -297,7 +296,7 @@ test('calls to leads do not count as calls about websites', async () => {
 
 test('a data request shows that we hold a cold email lead', async () => {
   await db.saveRequest({ email: RAVI, type: 'erase', message: '' });
-  assert.match(await open('?view=requests'), /We hold their details under <a[^>]*>Cold Emails/);
+  assert.match(await open('?view=requests'), /We hold their details under <a[^>]*>Email replies/);
 });
 
 test('only owners can delete a lead, and it does not come back', async () => {
@@ -325,7 +324,7 @@ test('new replies are on top, and an open page is told when the list changes', a
   assert.notEqual(after.mark, before.mark);
   assert.equal(after.mark, coldMark(await loadCold()));
   assert.match(await open('?view=cold'), new RegExp(`data-fresh="${after.mark}"`));
-  const waited = await open('?view=cold&sort=waited');
+  const waited = (await open('?view=cold&sort=waited')).split('<ul class="list')[1];
   assert.ok(waited.indexOf('lead=older') < waited.indexOf('lead=newest'));
   assert.equal(await syncDue({ synced: new Date().toISOString() }), false, 'Instantly is not asked again at once');
   assert.doesNotMatch(await open('?view=cold&format=fresh', 'x=1'), /"mark"/);
@@ -398,8 +397,7 @@ test('one tap takes someone who was already answered off the list', async () => 
   await syncCold();
   let page = await open('?view=cold&show=answer&q=omar');
   assert.match(page, /Wants a price[\s\S]*Waiting 4 days/);
-  assert.match(page, /Last reply: <time datetime="[^"]+">\d{1,2} \w{3,4} \d{4}, \d{1,2}:\d\d [ap]m</);
-  assert.equal(page.split('Answer these people').length, 2, 'each list has one button');
+  assert.match(page, /Last reply: <time datetime="[^"]+">\w{3}, \d{1,2} \w{3,4}, \d{1,2}:\d\d [ap]m</);
   assert.match(await open('?view=cold&show=answer&want=price'), /Omar Khan/);
   assert.doesNotMatch(await open('?view=cold&show=answer&want=colleague'), /Omar Khan/);
   const r = await send({ kind: 'cold-answered', email: EMAIL });
@@ -410,7 +408,7 @@ test('one tap takes someone who was already answered off the list', async () => 
   page = await open('?view=cold&show=answer&q=omar');
   assert.doesNotMatch(page, /Omar Khan/);
   assert.match(await open('?view=cold&show=waiting&q=omar'), /Omar Khan/);
-  assert.match(await open(`?view=cold&show=answer&done=${EMAIL}`), /Omar Khan is saved as answered[\s\S]*Undo/);
+  assert.match(await open(`?view=cold&show=answer&done=${EMAIL}`), /Omar Khan is answered[\s\S]*Undo/);
   await send({ kind: 'cold-unanswered', email: EMAIL });
   const back = await db.getCold(EMAIL);
   assert.deepEqual([back.status, back.next_call, back.owner, back.answered_at], ['new', '', '', '']);
@@ -418,14 +416,14 @@ test('one tap takes someone who was already answered off the list', async () => 
 });
 
 test('the filters only offer what makes a difference', async () => {
-  const picks = (html) => html.match(/<div class="picks">[\s\S]*?<\/div>/)[0];
+  const picks = (html) => html.match(/<div class="stack picks">[\s\S]*?<\/details>/)[0];
   let page = await open('?view=cold&show=answer');
-  assert.match(picks(page), /All services[\s\S]*Any time[\s\S]*<option value="urgent" selected>Newest first/);
+  assert.match(picks(page), /Anything[\s\S]*All services[\s\S]*Any time[\s\S]*<option value="urgent" selected>Newest first/);
   assert.doesNotMatch(picks(page), /campaign|Newest reply first/i);
   assert.doesNotMatch(page, /Clear the search/);
   page = await open('?view=cold&show=every&service=Website&want=price');
-  assert.match(page, /name="want" value="price"/, 'the other choices stay');
-  assert.match(page, /class="on"[\s\S]*in this list[\s\S]*Clear the search and filters/);
+  assert.match(page, /<option value="price" selected>/, 'the other choices stay');
+  assert.match(page, /class="on"[\s\S]*in this list[\s\S]*Clear the search and filter/);
 });
 
 test('the newest reply is on top, also in Everyone', async () => {

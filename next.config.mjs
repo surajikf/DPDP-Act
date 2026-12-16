@@ -14,6 +14,7 @@ export default {
   serverExternalPackages: ['playwright-core', '@sparticuz/chromium', '@libsql/client', 'postgres'],
   outputFileTracingIncludes: {
     '/api/scan': chromiumFiles,
+    '/admin': chromiumFiles, // looks for a company's phone number on its website
     '/api/report/**': [...chromiumFiles, ...reportFonts],
   },
   poweredByHeader: false,

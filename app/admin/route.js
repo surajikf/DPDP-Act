@@ -4,10 +4,10 @@ import { mailEnabled } from '../../lib/send.js';
 import { clean, escapeHtml as e, isEmail } from '../../lib/http.js';
 import { currentUser, googleOn, safeNext, sameOrigin, signOutCookie } from '../../lib/admin-auth.js';
 import { dayText, istDay, istStamp } from '../../lib/dates.js';
-import { afterCall, callLine, loadSites, monthlyResults, OUTCOMES, STATUSES, statusLine } from '../../lib/pipeline.js';
-import { addPage, ago, chosenWebsites, confirmPage, loginPage, menuCounts, messagePage, requestsPage, sitePage, teamPage, websitesPage } from '../../lib/admin-view.js';
+import { afterCall, callLine, callList, loadSites, monthlyResults, OUTCOMES, STATUSES, statusLine } from '../../lib/pipeline.js';
+import { addPage, ago, chosenWebsites, confirmPage, loginPage, menuCounts, messagePage, requestsPage, sitePage, teamPage, websiteResultsPage, websitesPage } from '../../lib/admin-view.js';
 import { coldLink, chosenLeads, leadPage, leadsPage, rupees } from '../../lib/cold-view.js';
-import { afterContact, milestones, COLD, COLD_OUTCOMES, coldMark, coldNext, coldWaiting, conversation, facts, loadCold, pushStatus, syncCold, syncDue } from '../../lib/cold.js';
+import { afterContact, milestones, COLD, COLD_OUTCOMES, coldMark, coldNext, coldWaiting, conversation, facts, loadCold, pushStatus, syncCold, syncDue, wantOf } from '../../lib/cold.js';
 import { coldResults } from '../../lib/cold-results.js';
 import { outcomesPage } from '../../lib/cold-results-view.js';
 import { PHONE_HELP, validPhone } from '../../lib/phone.js';
@@ -59,18 +59,21 @@ const LEAD_COLUMNS = [
 
 // ---------- Pages ----------
 
-// Only shown when something needs attention.
-async function notices(requests, ctx) {
+// Only shown when something does not work. The team cannot repair it, so it says who to tell.
+async function alerts() {
   const failing = await mailFailing();
   const list = [];
   const warning = storageWarning();
-  if (warning) list.push(`${warning} See DEPLOY.md.`);
-  if (!mailEnabled()) list.push('Emails are off, so the sales team gets no alerts. Set MAIL_WEBHOOK_URL and MAIL_SECRET (see email-script/SETUP.md).');
-  else if (failing) list.push(`${failing} email${failing === 1 ? '' : 's'} could not be sent yet. The app keeps trying. If this stays, check the email script (email-script/SETUP.md).`);
+  if (warning) { console.error(warning); list.push('New work may not be kept, because the app has no safe place to store it. Please tell the person who looks after this app.'); }
+  if (!mailEnabled()) list.push('Emails are off, so the sales team gets no email about new forms. Please tell the person who looks after this app.');
+  else if (failing) list.push(`${failing} email${failing === 1 ? '' : 's'} could not be sent yet. We keep trying. If this message stays, tell the person who looks after this app.`);
+  return list.map((text) => `<p class="alert">${e(text)}</p>`).join('');
+}
+// Other work that waits, as quiet lines under the list.
+function otherWork(requests, ctx) {
   const open = requests.filter((r) => !r.done_at).length;
-  return list.map((text) => `<p class="alert">${e(text)}</p>`).join('')
-    + (open ? `<p class="alert"><a href="${withBase('/admin?view=requests')}">${open === 1 ? '1 person is' : `${open} people are`} waiting for an answer about their personal data</a></p>` : '')
-    + (ctx.owner && ctx.counts.team ? `<p class="alert"><a href="${withBase('/admin?view=team')}">${ctx.counts.team === 1 ? '1 person is' : `${ctx.counts.team} people are`} asking to use this admin</a></p>` : '');
+  return (open ? `<p class="small"><a href="${withBase('/admin?view=requests')}">${open === 1 ? '1 person is' : `${open} people are`} waiting for an answer about their personal data</a></p>` : '')
+    + (ctx.owner && ctx.counts.team ? `<p class="small"><a href="${withBase('/admin?view=team')}">${ctx.counts.team === 1 ? '1 person is' : `${ctx.counts.team} people are`} asking to use this admin</a></p>` : '');
 }
 
 async function showSite(sites, host, ctx, status = 200) {
@@ -83,7 +86,8 @@ async function showSite(sites, host, ctx, status = 200) {
     notesFor(site.host), ...site.leads.map((l) => mailsForLead(l.id)),
   ]);
   const owners = [...new Set([ctx.user, ...sites.map((s) => s.owner)].filter(Boolean))].sort();
-  return html(sitePage({ site, result, notes, mails: mails.flat(), owners, ctx }), status);
+  const next = callList(sites).find((s) => s !== site);
+  return html(sitePage({ site, result, notes, mails: mails.flat(), owners, next, ctx }), status);
 }
 
 // Notes about a lead are kept under this name, apart from the notes about websites.
@@ -107,9 +111,9 @@ async function showLead(email, { sites, cold, ctx }, status = 200) {
   const kept = await getCold(email);
   if (!kept) return html(messagePage('That lead is not here', 'It may have been deleted, or the address has a typing mistake.', ctx), 404);
   const [talk, notes] = await Promise.all([conversation(kept), notesFor(noteKey(email))]);
-  const lead = { ...facts(talk.lead), status: COLD[talk.lead.status] ? talk.lead.status : 'new', next: coldNext(talk.lead) };
+  const lead = { ...facts(talk.lead), status: COLD[talk.lead.status] ? talk.lead.status : 'new', next: coldNext(talk.lead), want: wantOf(talk.lead.reply_text) };
   const owners = [...new Set([ctx.user, ...cold.map((l) => l.owner), ...sites.map((s) => s.owner)].filter(Boolean))].sort();
-  return html(leadPage({ lead, talk, notes, site: sites.find((s) => s.host === lead.host), owners, ctx }), status);
+  return html(leadPage({ lead, talk, notes, site: sites.find((s) => s.host === lead.host), owners, next: cold.find((l) => l.email !== email && l.next.rank >= 90), ctx }), status);
 }
 
 const ownersOnly = (ctx) => messagePage('Only the owner can do that', 'Ask the owner to approve people or delete things. Nothing was changed.', ctx);
@@ -119,9 +123,11 @@ async function show(request, { name: user, owner }) {
   const query = new URL(request.url).searchParams;
   const view = query.get('view');
   const [sites, requests, team, cold] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : [], loadCold()]);
-  const ctx = { user, owner, counts: menuCounts(sites, requests, team, coldWaiting(cold)), ok: query.get('ok') };
+  const ctx = { user, owner, counts: menuCounts(sites, requests, team, coldWaiting(cold)), ok: query.get('ok'), part: query.get('edit') };
   if (view === 'cold' && query.get('format') === 'fresh') return freshLeads(cold);
   if (view === 'cold') return query.get('format') === 'csv' ? csvFile('leads', LEAD_COLUMNS, chosenLeads(cold, query, user).list) : showLeads(cold, query, ctx);
+  // A saved link with a period is one to the cold emails.
+  if (view === 'outcomes' && query.get('of') !== 'emails' && !query.get('period')) return html(websiteResultsPage({ months: await monthlyResults(), ctx }));
   if (view === 'outcomes') return html(outcomesPage({ results: await coldResults(cold, query.get('period')), ctx }));
   if (query.get('lead')) return showLead(clean(query.get('lead'), 200).toLowerCase(), { sites, cold, ctx });
   if (query.get('format') === 'csv') return csvFile('websites', WEBSITE_COLUMNS, personLines(chosenWebsites(sites, query, user).list));
@@ -129,11 +135,10 @@ async function show(request, { name: user, owner }) {
   if (view === 'team') return owner ? html(teamPage({ team, ctx })) : html(ownersOnly(ctx), 403);
   if (query.get('site')) return showSite(sites, query.get('site'), ctx);
   // These were pages of their own before. Saved links to them still work.
-  if (view === 'results') return go('/admin');
+  if (view === 'results') return go('/admin?view=outcomes');
   if (view === 'enquiries') return go('/admin?who=filled');
   if (view === 'add') return html(addPage({ ctx }));
-  const [months, alerts] = await Promise.all([monthlyResults(), notices(requests, ctx)]);
-  return html(websitesPage({ sites, months, query, notices: alerts, ctx }));
+  return html(websitesPage({ sites, query, alerts: await alerts(), waiting: otherWork(requests, ctx), ctx }));
 }
 
 // ---------- Changes ----------
@@ -176,7 +181,8 @@ const SITE_CHANGES = {
     await saveFollowup({ host: site.host, ...after, owner: site.owner || user });
     if (note) await addNote(site.host, note, { author: user });
     await addNote(site.host, `${callLine(outcome)}${after.nextCall ? ` Next call ${dayText(after.nextCall)}.` : ''}`, { author: user, kind: 'log' });
-    return form.get('back') === 'list' ? '/admin?show=calls&ok=call' : onSite(site.host, 'call');
+    const back = String(form.get('back') || '');
+    return back ? `/admin?show=${encodeURIComponent(back)}&ok=call&done=${encodeURIComponent(site.host)}` : onSite(site.host, 'call');
   },
   async followup({ form, user, site }) {
     const status = String(form.get('status'));
@@ -269,7 +275,8 @@ const LEAD_CHANGES = {
     const told = await saveLeadWork(l, { status: after.status, next_call: after.nextCall, owner: l.owner || user, touched: new Date().toISOString(), answered_at: l.answered_at || new Date().toISOString() });
     if (note) await addNote(noteKey(l.email), note, { author: user });
     await addNote(noteKey(l.email), `Result: ${COLD_OUTCOMES[outcome].label}.${after.nextCall ? ` ${outcome === 'meeting' ? 'Meeting' : 'Next call'} ${dayText(after.nextCall)}.` : ''}`, { author: user, kind: 'log' });
-    return onLead(l.email, told ? 'call' : 'later');
+    const back = String(form.get('back') || '');
+    return back && told ? `/admin?view=cold&show=${encodeURIComponent(back)}&ok=call&did=${encodeURIComponent(l.email)}` : onLead(l.email, told ? 'call' : 'later');
   },
   // One tap in the list, for someone who was answered from another phone or mailbox.
   async 'cold-answered'({ user, lead: l }) {
@@ -363,6 +370,13 @@ async function change(form, { name: user, owner }) {
       if (!(error instanceof Refused)) throw error;
       return showLead(email, { sites, cold, ctx: { ...ctx, bad: refusal(error, form) } }, 422);
     }
+  }
+  // Only looks: what it finds is shown in the form, and a person saves it.
+  if (kind === 'contact-find') {
+    if (!site) return gone();
+    const { findContacts } = await import('../../lib/contacts.js');
+    const found = await findContacts(site.host).catch((error) => { console.error('Contact search:', error.message.split('\n')[0]); return { opened: false, phones: [], emails: [] }; });
+    return showSite(sites, site.host, { ...ctx, found });
   }
   const task = Object.hasOwn(SITE_CHANGES, kind) ? SITE_CHANGES[kind] : Object.hasOwn(OTHER_CHANGES, kind) ? OTHER_CHANGES[kind] : null;
   if (!task) return html(messagePage('We did not understand that', 'Please go back and try again. Nothing was changed.', ctx), 400);

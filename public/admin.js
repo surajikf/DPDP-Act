@@ -3,21 +3,40 @@
   // Ask before deleting, and before saving a result. Without this script the server shows its own
   // confirm page for deleting. The safe button has the focus, so a stray Enter changes nothing.
   const box = document.createElement('dialog');
-  box.innerHTML = '<form method="dialog"><h2 id="ask-title"></h2><div id="ask-text"></div><div class="actions"><button value="" class="light" autofocus></button><button value="yes"></button></div></form>';
+  box.innerHTML = '<form method="dialog"><h2 id="ask-title"></h2><div id="ask-text"></div><div class="day" hidden><label for="ask-day"></label><div class="quick"></div><input id="ask-day" type="date"><p class="hint" role="status"></p></div><div class="note" hidden><label for="ask-note">What did they say? (optional)</label><textarea id="ask-note" rows="2" maxlength="1000"></textarea></div><div class="actions"><button value="" class="light" formnovalidate autofocus></button><button value="yes"></button></div></form>';
   box.setAttribute('role', 'alertdialog');
   box.setAttribute('aria-labelledby', 'ask-title');
   box.setAttribute('aria-describedby', 'ask-text');
   let agreed = null;
+  let noteFor = null; // the form the note belongs to
+  // Puts a value in a form, also when it has no field for it yet.
+  const put = (form, name, value) => {
+    const field = form.elements[name] || Object.assign(document.createElement('input'), { type: 'hidden', name });
+    field.value = value;
+    if (!field.form) form.append(field);
+  };
   box.addEventListener('close', () => {
+    // Kept after Cancel too, so nothing has to be typed twice.
+    if (noteFor) put(noteFor, 'note', box.querySelector('#ask-note').value);
     if (box.returnValue === 'yes') agreed?.();
     agreed = null;
   });
-  function ask({ title, lines, yes, no, danger = false }, then) {
+  // {day} in a line becomes a date that can change while the box is open.
+  function withDay(node, line) {
+    const [before, after] = line.split('{day}');
+    node.append(before);
+    if (after === undefined) return node;
+    const day = document.createElement('b');
+    day.dataset.planned = '';
+    node.append(day, after);
+    return node;
+  }
+  function ask({ title, lines, yes, no, danger = false, day, must = false, note = null }, then) {
     if (!box.isConnected) document.body.append(box);
     box.querySelector('h2').textContent = title;
     const list = document.createElement(lines.length > 1 ? 'ul' : 'p');
-    if (lines.length > 1) list.append(...lines.map((line) => Object.assign(document.createElement('li'), { textContent: line })));
-    else list.textContent = lines[0];
+    if (lines.length > 1) list.append(...lines.map((line) => withDay(document.createElement('li'), line)));
+    else withDay(list, lines[0]);
     box.querySelector('#ask-text').replaceChildren(...(lines.length > 1 ? [Object.assign(document.createElement('p'), { textContent: 'What will happen:' })] : []), list);
     const [keep, go] = box.querySelectorAll('button');
     keep.textContent = no;
@@ -25,7 +44,42 @@
     go.className = danger ? 'danger' : '';
     agreed = then;
     box.returnValue = '';
+    noteFor = note;
+    box.querySelector('.note').hidden = !note;
+    box.querySelector('#ask-note').value = note?.elements.note?.value || '';
+    const field = box.querySelector('#ask-day');
+    const planned = list.querySelector('[data-planned]');
+    box.querySelector('.day').hidden = !planned;
+    field.disabled = !planned;
+    if (planned) chooseDay(field, planned, day, must);
     box.showModal();
+    if (planned && must && !day) box.querySelector('.quick button').focus();
+  }
+  // The day inside the box: a few quick days, or any other day. The line above it follows.
+  function chooseDay(field, planned, day, must) {
+    const from = (days) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const weekday = (date) => new Date(`${date}T12:00:00Z`).getUTCDay();
+    const quick = [['Tomorrow', from(1)], ['In 3 days', from(3)], ['Next Monday', from(((8 - weekday(from(0))) % 7) || 7)], ['In a week', from(7)]]
+      .filter(([, date], i, all) => all.findIndex(([, other]) => other === date) === i);
+    const show = () => {
+      planned.textContent = field.value ? dayText(field.value) : 'the day you choose below';
+      box.querySelectorAll('.quick button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === field.value)));
+      box.querySelector('.day .hint').textContent = field.value && weekday(field.value) === 0 ? 'This is a Sunday.' : '';
+    };
+    box.querySelector('.day label').textContent = must ? 'Which day is the meeting?' : 'Another day?';
+    field.min = from(0);
+    field.required = true;
+    field.value = day || '';
+    box.querySelector('.quick').replaceChildren(...quick.map(([label, date]) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', className: 'light', value: date });
+      b.append(label, Object.assign(document.createElement('small'), { textContent: dayText(date) }));
+      b.addEventListener('click', () => { field.value = date; show(); });
+      return b;
+    }));
+    field.oninput = show;
+    // Enter in the day field means yes, not the Cancel button beside it.
+    field.onkeydown = (event) => { if (event.key === 'Enter') { event.preventDefault(); box.querySelector('button[value=yes]').click(); } };
+    show();
   }
   const dayText = (day) => new Date(`${day}T12:00:00+05:30`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
   let sure = null; // the result button that was agreed to
@@ -42,24 +96,28 @@
     }
     const button = event.submitter;
     if (button?.dataset.ask && sure !== button && !form.dataset.sent) {
-      const picked = form.elements.next_call?.value;
-      // A meeting without a date is refused by the server, which says what is missing.
-      if (picked || button.dataset.askDate === undefined) {
-        event.preventDefault();
-        ask({ title: button.dataset.askTitle, lines: button.dataset.ask.replace('{day}', picked ? dayText(picked) : button.dataset.askDay).split('\n'), yes: button.dataset.askYes || 'Yes, save', no: 'Cancel' }, () => {
-          sure = button;
-          form.requestSubmit(button);
-          sure = null;
-        });
-        return;
-      }
+      event.preventDefault();
+      const { ask: lines, askTitle: title, askYes: yes, askDay: usual, askDate: must, askNote } = button.dataset;
+      ask({ title, lines: lines.split('\n'), yes: yes || 'Yes, save', no: 'Cancel', day: form.elements.next_call?.value || usual, must: must !== undefined, note: askNote === undefined ? null : form }, () => {
+        if (lines.includes('{day}')) put(form, 'next_call', box.querySelector('#ask-day').value);
+        sure = button;
+        form.requestSubmit(button);
+        sure = null;
+      });
+      return;
     }
     if (form.method !== 'post') return;
     // A second tap must not save twice. The pressed button stays enabled until its value is sent.
     if (form.dataset.sent) { event.preventDefault(); return; }
     form.dataset.sent = '1';
     edited.delete(form);
-    if (event.submitter) event.submitter.setAttribute('aria-busy', 'true');
+    if (event.submitter) {
+      event.submitter.setAttribute('aria-busy', 'true');
+      if (event.submitter.dataset.busy) {
+        event.submitter.dataset.label = event.submitter.textContent;
+        event.submitter.textContent = event.submitter.dataset.busy;
+      }
+    }
   });
   // Going to Google takes a moment, so show that the tap worked.
   const google = document.querySelector('.google');
@@ -68,16 +126,53 @@
   // Coming back with the Back button must leave the forms usable.
   addEventListener('pageshow', () => document.querySelectorAll('form[data-sent]').forEach((f) => {
     delete f.dataset.sent;
-    f.querySelectorAll('[aria-busy]').forEach((b) => b.removeAttribute('aria-busy'));
+    f.querySelectorAll('[aria-busy]').forEach((b) => {
+      b.removeAttribute('aria-busy');
+      if (b.dataset.label) b.textContent = b.dataset.label;
+    });
   }));
 
-  // Quick dates: <button data-day="2026-12-16" data-for="next">.
+  // Put a number or address that was found into the form.
+  document.querySelectorAll('[data-fill]').forEach((button) => {
+    button.hidden = false;
+    button.addEventListener('click', () => {
+      const field = document.getElementById(button.dataset.fill);
+      field.value = button.dataset.value;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelectorAll(`[data-fill="${button.dataset.fill}"]`).forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+    });
+  });
+
+  // In a list the result buttons appear under the person who was just called. They are still there
+  // when the phone comes back to this page after the call.
+  const CALLED = 'called';
+  const keep = (value) => { try { if (value) sessionStorage.setItem(CALLED, JSON.stringify({ id: value, at: Date.now() })); else sessionStorage.removeItem(CALLED); } catch { /* storage is off */ } };
+  function openResult(id) {
+    document.querySelectorAll('form.after').forEach((f) => { f.hidden = f.id !== id; });
+    document.getElementById(id)?.scrollIntoView({ block: 'nearest' });
+  }
   document.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-day]');
-    if (!button) return;
-    const field = document.getElementById(button.dataset.for);
-    field.value = button.dataset.day;
-    field.dispatchEvent(new Event('input', { bubbles: true }));
+    const link = event.target.closest('[data-called]');
+    if (!link) return;
+    openResult(link.dataset.called);
+    keep(link.dataset.called);
+  });
+  if (document.querySelector('form.after')) {
+    if (document.querySelector('.saved')) keep('');
+    else try {
+      const last = JSON.parse(sessionStorage.getItem(CALLED));
+      if (last && Date.now() - last.at < 3_600_000 && document.getElementById(last.id)) openResult(last.id);
+    } catch { /* storage is off */ }
+  }
+
+  // The small menus close with a click beside them, or with Escape.
+  const closeMenus = (except) => document.querySelectorAll('details.menu[open]').forEach((m) => { if (m !== except) m.open = false; });
+  document.addEventListener('click', (event) => closeMenus(event.target.closest('details.menu')));
+  document.addEventListener('keydown', (event) => {
+    const open = event.key === 'Escape' && document.querySelector('details.menu[open]');
+    if (!open) return;
+    open.open = false;
+    open.querySelector('summary').focus();
   });
 
   // A filter shows its result at once. What was typed in the search still looks through everyone.
@@ -132,7 +227,7 @@
         const when = tail.querySelector('[data-checked]');
         if (when && checked) when.textContent = checked;
         if (mark === tail.dataset.fresh) return;
-        const busy = scrollY > 80 || document.querySelector('dialog[open], :popover-open') || document.activeElement?.matches('input, select, textarea') || document.querySelector('#q')?.value;
+        const busy = scrollY > 80 || document.querySelector('dialog[open], :popover-open, details.menu[open], form.after:not([hidden])') || document.activeElement?.matches('input, select, textarea') || document.querySelector('#q')?.value;
         if (!busy) { show(); return; }
         const button = document.createElement('button');
         button.type = 'button';
@@ -186,7 +281,8 @@
   // Open the section a link points to, such as #contact-3.
   const openTarget = () => {
     const target = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
-    if (target && target.tagName === 'DETAILS') target.open = true;
+    const box = target && target.closest('details');
+    if (box) { box.open = true; target.scrollIntoView({ block: 'center' }); if (target.matches('input')) target.focus(); }
   };
   openTarget();
   addEventListener('hashchange', openTarget);

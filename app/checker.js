@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 
 import { withBase } from '../lib/base.js';
 import { CONSENT } from '../lib/consent.js';
-const LABEL = { pass: 'Pass', fail: 'Fail', review: 'Needs review', na: 'Not applicable', fixed: '✓ Fixed' };
+const LABEL = { pass: 'Good', fail: 'Fix', review: 'Check', na: 'Not needed', fixed: '✓ Fixed' };
 const STEPS = [
   'Opening your website',
   'Checking if visitors are tracked before they agree',
@@ -385,9 +385,10 @@ function Finding({ item }) {
       <div className="finding-head">
         <span className={`tag ${item.status}`}>{LABEL[item.status]}</span>
         <strong>{item.title}</strong>
-        {item.status === 'fail' && item.penalty && <span className="penalty-badge">{item.penalty.split(': ')[0]}</span>}
+        {item.status === 'fail' && item.penalty && <span className="penalty-badge">Fine {item.penalty.split(': ')[0].replace(/^Up/, 'up')}</span>}
       </div>
-      <p>{item.status === 'fixed' ? 'This was a problem on an earlier check of this website. It is fixed now. Well done.' : item.detail}</p>
+      {item.meaning && <p>{item.meaning}</p>}
+      <p className={item.meaning ? 'found' : undefined}>{item.status === 'fixed' ? 'This was a problem on an earlier check of this website. It is fixed now. Well done.' : item.detail}</p>
       {item.fix && <p className="fix"><b>What to do:</b> {item.fix}</p>}
       {item.locked && (
         <p className="fix locked-fix"><b>What to do:</b> step by step in your complete report</p>
@@ -671,7 +672,7 @@ function Teaser({ summary, onOpen, sent }) {
               <div className="finding-head">
                 <span className={`tag ${row[1]}`}>{LABEL[row[1]]}</span>
                 <strong>{row[0]}</strong>
-                {row[1] === 'fail' && <span className="penalty-badge">Up to ₹50 crore</span>}
+                {row[1] === 'fail' && <span className="penalty-badge">Fine up to ₹50 crore</span>}
               </div>
               <p>{row[2]}</p>
               <p className="meta">Law: DPDP Act, Section 6</p>

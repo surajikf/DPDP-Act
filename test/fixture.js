@@ -30,7 +30,7 @@ const formFrame = `<!doctype html><title>Form Shop</title><h1>Form Shop</h1>
 const hubspotForm = `<!doctype html><body><form><input name="email" placeholder="Email">
 <div class="legal-consent-container" style="width:500px;height:80px"><label><input type="checkbox"> I consent to receive communications. We use cookies on our forms.</label></div>
 <button>Submit</button></form></body>`;
-const PAGES = { '/popup': enquiry, '/menu': menu, '/form-frame': formFrame, '/hubspot-form': hubspotForm, '/': home, '/privacy-policy': privacy, '/contact': '<h1>Contact</h1>', '/shadow': shadow, '/framed': framed, '/banner-frame': bannerFrame };
+const PAGES = { '/popup': enquiry, '/menu': menu, '/form-frame': formFrame, '/hubspot-form': hubspotForm, '/': home, '/privacy-policy': privacy, '/contact': '<h1>Contact</h1><p>Office: 020-2567 4321 or <a href="tel:+919876501234">call us</a></p><a href="mailto:info@sample.test">Email</a> <a href="mailto:meera.iyer@sample.test">Meera</a> GST 27ABCDE1234F1Z5', '/shadow': shadow, '/framed': framed, '/banner-frame': bannerFrame };
 
 export function startFixture(port = 4010) {
   const server = http.createServer((req, res) => {

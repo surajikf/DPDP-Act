@@ -1,5 +1,8 @@
 import { percentileOf, scanHistory, siteKey } from '../../../lib/db.js';
+import { headingOf, meaningOf, plainDetail } from '../../../lib/plain.js';
 import { visibleIssues } from '../../../lib/progress.js';
+
+const shortLinks = (text) => text.replace(/^These start tracking before visitors agree: /, 'We found ').replace(/^The form does not say.*For example: /, 'See for example ').replace(/https?:\/\/(?:www\.)?(\S+?)\/?(?=[\s,;]|$)/g, '$1');
 
 // The free summary. Fixes, the plan and the full findings stay with IKF.
 export async function summary(id, result, progress = null) {
@@ -19,6 +22,7 @@ export async function summary(id, result, progress = null) {
     history: await scanHistory(siteKey(result.finalUrl)).catch(() => []),
     // Open issues the free summary does not name.
     hidden,
-    gaps: list.map(({ title, status, detail, law, penalty, severity }) => ({ title, status, detail, law, penalty, severity })),
+    // In plain words: what is wrong, what it means, then what we found.
+    gaps: list.map((f) => ({ title: headingOf(f), meaning: meaningOf(f), status: f.status, detail: shortLinks(plainDetail(f)), law: f.law, penalty: f.penalty, severity: f.severity })),
   };
 }
