@@ -397,6 +397,7 @@ test('one tap takes someone who was already answered off the list', async () => 
   await syncCold();
   let page = await open('?view=cold&show=answer&q=omar');
   assert.match(page, /Wants a price[\s\S]*Waiting 4 days/);
+  assert.match(page, /Last reply: <time datetime="[^"]+">\d{1,2} \w{3,4} \d{4}, \d{1,2}:\d\d [ap]m</);
   assert.equal(page.split('Answer these people').length, 2, 'each list has one button');
   assert.match(await open('?view=cold&show=answer&want=price'), /Omar Khan/);
   assert.doesNotMatch(await open('?view=cold&show=answer&want=colleague'), /Omar Khan/);
@@ -424,4 +425,12 @@ test('the filters only offer what makes a difference', async () => {
   page = await open('?view=cold&show=every&service=Website&want=price');
   assert.match(page, /name="want" value="price"/, 'the other choices stay');
   assert.match(page, /class="on"[\s\S]*in this list[\s\S]*Clear the search and filters/);
+});
+
+test('the newest reply is on top, also in Everyone', async () => {
+  for (const show of ['answer', 'every']) {
+    const times = [...(await open(`?view=cold&show=${show}`)).matchAll(/<time datetime="([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(times.length > 1);
+    assert.deepEqual(times, [...times].sort().reverse(), show);
+  }
 });
