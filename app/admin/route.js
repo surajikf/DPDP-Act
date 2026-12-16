@@ -337,6 +337,7 @@ async function change(form, { name: user, owner }) {
   if (kind.endsWith('-delete') && !owner) return html(ownersOnly(ctx), 403);
   if (kind === 'cold-sync') {
     const state = await syncCold();
+    sendAfter();
     return go(`/admin?view=cold${state && !state.error ? '&ok=synced' : ''}`);
   }
   if (Object.hasOwn(LEAD_CHANGES, kind)) {

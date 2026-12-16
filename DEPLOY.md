@@ -55,3 +55,11 @@ Notes:
 ## Moving later
 
 Leads live in whichever database is set. If the VPS and Vercel both point at the same Supabase database, you can switch hosts without moving anything. From the local file to Turso: `turso db create dpdp --from-file data/app.db`.
+
+## New-reply alerts (Instantly)
+
+Instantly can tell the live site about new replies, and the sales team then gets an email. After deploying, run once:
+
+`node --env-file=.env.local scripts/instantly-alerts.mjs https://dpdp.ikf.co.in`
+
+The Instantly key needs the webhooks permission, and must be the same key as on the live site. Run it again after changing the key. Add `off` at the end to turn the alerts off.

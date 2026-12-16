@@ -20,8 +20,8 @@ export async function GET(request) {
   if (!ok) return new Response('Unauthorised', { status: 401 });
   try {
     await purgeOld();
-    await flush();
     await syncCold();
+    await flush();
     return Response.json({ ok: true, emailsFailing: await mailFailing() });
   } catch (error) {
     return serverError(error);

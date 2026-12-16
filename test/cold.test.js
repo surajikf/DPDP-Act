@@ -121,7 +121,7 @@ test('positive leads are copied with their reply and phone number', async () => 
 test('the filters and the download follow what was chosen', async () => {
   const names = async (q) => [...(await open(`?view=cold&${q}`)).matchAll(/class="name"[^>]*>([^<]+)/g)].map((m) => m[1]);
   assert.deepEqual(await names('show=every&service=Digital+Marketing'), ['Mina Shah']);
-  assert.deepEqual(await names('show=todo'), ['Ravi Shah']);
+  assert.deepEqual(await names('show=answer'), ['Ravi Shah']);
   assert.deepEqual(await names('owner=-&q=shah+pumps'), ['Ravi Shah']);
   assert.deepEqual(await names('q=nobody'), []);
   const csv = await open('?view=cold&service=Website&format=csv');
@@ -320,4 +320,63 @@ test('new replies are on top, and an open page is told when the list changes', a
   assert.ok(waited.indexOf('lead=older') < waited.indexOf('lead=newest'));
   assert.equal(await syncDue({ synced: new Date().toISOString() }), false, 'Instantly is not asked again at once');
   assert.doesNotMatch(await open('?view=cold&format=fresh', 'x=1'), /"mark"/);
+});
+
+test('a notice from Instantly brings the reply in and tells the sales team once', async () => {
+  const { POST } = await import('../app/api/instantly/route.js');
+  const { noticeToken } = await import('../lib/cold.js');
+  const { flush } = await import('../lib/send.js');
+  const sent = [];
+  const before = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    if (String(url) !== 'https://mail.test/exec') return before(url, options);
+    sent.push(JSON.parse(options.body));
+    return Response.json({ ok: true });
+  };
+  Object.assign(process.env, { MAIL_WEBHOOK_URL: 'https://mail.test/exec', MAIL_SECRET: 's', NOTICE_WAIT_MS: '10' });
+  const notice = (body, token = noticeToken()) => POST(new Request('http://x.test/api/instantly', { method: 'POST', body: JSON.stringify(body), headers: { authorization: `Bearer ${token}` } }));
+  const settle = async () => { await new Promise((done) => { setTimeout(done, 400); }); await flush(); };
+  try {
+    await syncCold(); // from here on replies are announced
+    await settle();
+    sent.length = 0;
+    assert.equal((await notice({ event_type: 'reply_received' }, 'wrong')).status, 401);
+
+    const EMAIL = 'neha@freshlead.test';
+    const wrote = new Date().toISOString();
+    fake.mails.push({ id: 'n0', lead: EMAIL, ue_type: 1, timestamp_email: at(5), from_address_email: 'tanya@ikf-mail.test', body: { text: 'Hi' } },
+      { id: 'n1', lead: EMAIL, ue_type: 2, timestamp_email: wrote, from_address_email: EMAIL, body: { text: 'Please <b>call</b> me' } });
+    const asked = fake.asked.length;
+    assert.equal((await notice({ event_type: 'reply_received', lead_email: EMAIL })).status, 200);
+    await settle();
+    assert.equal(fake.asked.length, asked, 'a reply from someone not marked as interested costs nothing');
+
+    fake.leads.push(lead(EMAIL, { first_name: 'Neha', last_name: 'Rao', company_name: 'Fresh Lead', timestamp_last_reply: wrote, timestamp_last_contact: at(5), timestamp_last_interest_change: wrote }));
+    await Promise.all([notice({ event_type: 'lead_interested', lead_email: EMAIL }), notice({ event_type: 'lead_interested', lead_email: EMAIL })]);
+    await settle();
+    assert.deepEqual(sent.map((m) => m.subject), ['New reply: Neha Rao · Fresh Lead'], 'one email, also after two notices');
+    assert.equal(sent[0].to, '', 'it goes to the sales team');
+    assert.match(sent[0].html, /Please &lt;b&gt;call/);
+    await syncCold();
+    await settle();
+    assert.equal(sent.length, 1);
+
+    // They write again, before Instantly's own times move.
+    fake.mails.push({ id: 'n2', lead: EMAIL, ue_type: 2, timestamp_email: new Date().toISOString(), from_address_email: EMAIL, body: { text: 'Are you there?' } });
+    await notice({ event_type: 'reply_received', lead_email: EMAIL });
+    await settle();
+    assert.equal(sent.length, 2);
+    assert.match(sent[1].text, /Are you there/);
+
+    // Already answered: nobody needs an alert.
+    fake.mails.push({ id: 'n3', lead: EMAIL, ue_type: 2, timestamp_email: new Date(Date.now() + 1).toISOString(), from_address_email: EMAIL, body: { text: 'Ok' } },
+      { id: 'n4', lead: EMAIL, ue_type: 3, timestamp_email: new Date(Date.now() + 5).toISOString(), from_address_email: 'tanya@ikf-mail.test', to_address_email_list: EMAIL, body: { text: 'Calling you now' } });
+    await notice({ event_type: 'reply_received', lead_email: EMAIL });
+    await settle();
+    assert.equal(sent.length, 2);
+    assert.match(await open('?view=cold'), /The sales team gets an email when someone new replies/);
+  } finally {
+    globalThis.fetch = before;
+    delete process.env.MAIL_WEBHOOK_URL;
+  }
 });
