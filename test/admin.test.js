@@ -189,9 +189,9 @@ await db.saveScan(scanOf('www.ikf.co.in', 40));
 const { token, id: ashaId } = await leadOf('shop.test', 'Asha', { phone: '+91 90000 00000' });
 await leadOf('mail.test', 'Ravi');
 
-test('Follow-ups puts the hottest enquiry first and leaves our own site out', async () => {
+test('Calls to make puts the hottest enquiry first and leaves our own site out', async () => {
   const html = await see('/admin');
-  assert.match(html, /2 websites to follow up/);
+  assert.match(html, /2 calls to make/);
   assert.ok(html.indexOf('shop.test') < html.indexOf('mail.test'));
   assert.match(html, /Low score and left a phone number/);
   assert.match(html, /href="tel:\+919000000000"/);
@@ -281,7 +281,7 @@ test('a date can be overdue, and a new enquiry is never hidden under Won', async
   assert.equal((await plan()).status, 303, 'an old date may stay while something else changes');
   assert.match(await see('/admin?site=shop.test'), /Looked after by Ravi\./);
   await plan({ status: 'won', next_call: '' });
-  assert.match(await see('/admin'), /1 website to follow up/);
+  assert.match(await see('/admin'), /1 call to make/);
   await new Promise((resolve) => setTimeout(resolve, 5));
   const { id } = await leadOf('shop.test', 'Second');
   assert.match(await see('/admin'), /New enquiry after you marked this Won/);
@@ -504,9 +504,9 @@ test('the results on the websites page count each month', async () => {
 
 test('the menu groups the DPDP pages, and keeps Team for owners', async () => {
   const { page } = await import('../lib/admin-view.js');
-  const nav = (owner) => page('x', 'today', { owner, user: 'A' }, '').match(/<nav[\s\S]*<\/nav>/)[0];
+  const nav = (owner) => page('x', 'today', { owner, user: 'A', counts: { today: 2, cold: 10 } }, '').match(/<nav[\s\S]*<\/nav>/)[0];
   const [, dpdp, cold] = nav(true).split('class="parent"');
-  assert.match(dpdp, /DPDP<[\s\S]*Follow-ups[\s\S]*Websites[\s\S]*view=add[\s\S]*Data requests/);
-  assert.match(cold, /Cold Emails<[\s\S]*Leads[\s\S]*class="alone"[\s\S]*Team/);
+  assert.match(dpdp, /DPDP<[\s\S]*Calls to make[\s\S]*>2<span class="unit"> to call<[\s\S]*All websites[\s\S]*Data requests/);
+  assert.match(cold, /Cold Emails<[\s\S]*Email replies[\s\S]*>10<span class="unit"> waiting<[\s\S]*class="alone"[\s\S]*Team/);
   assert.doesNotMatch(nav(false), /Team/);
 });
