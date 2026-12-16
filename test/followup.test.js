@@ -130,7 +130,7 @@ test('erasing a lead also cancels its unsent emails', async () => {
 test('email codes: sent through the script, wrong codes refused, right code accepted once', async () => {
   process.env.VERIFY_EMAIL = 'on';
   const { verifyOn, sendCode, checkCode } = await import('../lib/verify.js');
-  assert.equal(verifyOn(), true);
+  assert.equal(await verifyOn(), true);
   received.length = 0;
   await sendCode('Asha@Example.in', 'scan1');
   const code = mails()[0].subject.match(/^(\d{6})/)[1];

@@ -19,7 +19,7 @@ Set these in the host (Vercel: Project → Settings → Environment Variables; V
 | `ADMIN_EMAILS` | The owners of `/admin`: email addresses separated by commas. Anyone else who signs in with Google waits until an owner approves them on the **Team** page. The first address in the list gets an email each time someone new asks |
 | `PUBLIC_URL` | The live address, e.g. `https://dpdp.ikf.co.in` |
 | `BRAND_EMAIL` | `enquiry@ikf.co.in` |
-| `MAIL_WEBHOOK_URL`, `MAIL_SECRET` | For sending emails (see `email-script/SETUP.md`). The older names `SHEET_WEBHOOK_URL` and `SHEET_SECRET` still work |
+| `MAIL_WEBHOOK_URL`, `MAIL_SECRET` | For sending emails with the Google script (see `email-script/SETUP.md`). Not needed when an owner connects Gmail or another mailbox in the admin, under Settings. Saved mailbox passwords are locked with `GOOGLE_CLIENT_SECRET`: after changing it, type them again. The older names `SHEET_WEBHOOK_URL` and `SHEET_SECRET` still work |
 | `SCANS_PER_HOUR` | Checks per visitor per hour, e.g. `5` |
 
 Leave out any local test settings (such as `ALLOW_PRIVATE_HOSTS`).

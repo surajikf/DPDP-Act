@@ -170,7 +170,7 @@ await db.saveScan(scanOf('www.ikf.co.in', 40));
 const { token, id: ashaId } = await leadOf('shop.test', 'Asha', { phone: '+91 90000 00000' });
 await leadOf('mail.test', 'Ravi');
 
-test('the first tab lists every website, the others one step each, and our own site is left out', async () => {
+test('the first tab lists every website, the others one step each', async () => {
   const html = await see('/admin?show=calls');
   assert.match(html, /Call now <b>2<\/b>/);
   assert.ok(html.indexOf('shop.test') < html.indexOf('mail.test'));
@@ -182,8 +182,8 @@ test('the first tab lists every website, the others one step each, and our own s
   const all = await see('/admin');
   assert.ok(['shop.test', 'mail.test', 'quiet.test'].every((host) => all.includes(`site=${host}`)));
   assert.match(all, /site=quiet\.test[\s\S]*Form not filled[\s\S]*Find a contact for quiet\.test/);
-  assert.ok(!all.includes('site=ikf.co.in'));
-  assert.match(html, /Left out 1/);
+  assert.match(all, /site=ikf\.co\.in[\s\S]*?Our own website/);
+  assert.ok(!html.includes('Left out'));
   const sizes = [...html.replace(/<span class="wide">([^<]*)<\/span>/g, '$1').matchAll(/<a href="[^"]*"(?: aria-current="true")?>(All websites|Call now|Call later|No contact yet|Finished) <b>(\d+)<\/b><\/a>/g)].map((m) => Number(m[2]));
   assert.equal(sizes[0], sizes.slice(1).reduce((a, b) => a + b, 0), 'every website is in one step, so the numbers add up');
   const calls = await see('/admin?show=calls');
@@ -193,11 +193,10 @@ test('the first tab lists every website, the others one step each, and our own s
 
 test('every checked website is listed once, with search and filters', async () => {
   const all = await see('/admin?sort=recent');
-  assert.equal(all.split('class="name"').length - 1, 3);
+  assert.equal(all.split('class="name"').length - 1, 4);
   assert.match(await see('/admin?site=shop.test'), /Website checked: 48, up 8/);
   const found = await see('/admin?view=websites&q=ASHA');
   assert.ok(found.includes('site=shop.test') && !found.includes('site=quiet.test'));
-  assert.match(await see('/admin?view=websites&show=hidden'), /site=ikf\.co\.in/);
   assert.match(await see('/admin?view=websites&q=%3Cscript%3E'), /Nothing matches “&lt;script&gt;”/);
   assert.equal((await admin.GET(request('/admin?view=websites&show=constructor&n=abc'))).status, 200);
 });
@@ -573,4 +572,11 @@ test('looking for a contact saves nothing, and says so when the website does not
   assert.match(html, /did not open for us/);
   assert.match(await see('/admin?site=no-such-site.invalid'), /Find phone and email for me/);
   assert.equal((await post({ kind: 'contact-find', host: 'unknown.invalid' })).status, 404);
+});
+
+test('someone who fills in the form for our own website is shown like everyone else', async () => {
+  assert.ok(!(await see('/admin?show=calls')).includes('site=ikf.co.in'), 'only checked: nobody to call');
+  await leadOf('www.ikf.co.in', 'Omkar', { phone: '+91 90000 00077' });
+  for (const path of ['/admin', '/admin?show=calls', '/admin?who=filled']) assert.match(await see(path), /site=ikf\.co\.in[\s\S]*Omkar/, path);
+  assert.match(await see('/admin?site=ikf.co.in'), /Omkar/);
 });

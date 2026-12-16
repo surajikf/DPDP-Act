@@ -1,6 +1,6 @@
 import Checker from './checker.js';
 import { BRAND } from '../lib/brand.js';
-import { mailEnabled } from '../lib/send.js';
+import { mailOn } from '../lib/send.js';
 import { PENALTY } from '../lib/checks.js';
 import { FAQ, SEO, jsonLd, shareImage, structuredData } from '../lib/seo.js';
 import { publicHome } from '../lib/origin.js';
@@ -67,7 +67,7 @@ export default async function Home({ searchParams }) {
         </div>
       </section>
 
-      <Checker company={BRAND.company} email={BRAND.contactEmail} phone={BRAND.contactPhone} emails={mailEnabled()} site={site} />
+      <Checker company={BRAND.company} email={BRAND.contactEmail} phone={BRAND.contactPhone} emails={await mailOn()} site={site} />
 
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(structuredData(home)) }} />
 

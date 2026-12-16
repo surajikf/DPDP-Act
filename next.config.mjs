@@ -11,7 +11,7 @@ const basePath = (process.env.BASE_PATH || '').trim().replace(/\/+$/, '').replac
 export default {
   basePath,
   env: { NEXT_PUBLIC_BASE_PATH: basePath },
-  serverExternalPackages: ['playwright-core', '@sparticuz/chromium', '@libsql/client', 'postgres'],
+  serverExternalPackages: ['playwright-core', '@sparticuz/chromium', '@libsql/client', 'postgres', 'nodemailer'],
   outputFileTracingIncludes: {
     '/api/scan': chromiumFiles,
     '/admin': chromiumFiles, // looks for a company's phone number on its website

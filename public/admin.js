@@ -203,6 +203,38 @@
     });
   });
 
+  // Settings: a word such as {name} goes in where the cursor is, and the example follows the typing.
+  const letter = document.querySelector('form[data-preview]');
+  if (letter) {
+    let field = letter.elements.body;
+    letter.addEventListener('focusin', (event) => { if (event.target.matches('[name=subject], [name=title], [name=body]')) field = event.target; });
+    letter.querySelectorAll('[data-word]').forEach((button) => {
+      button.hidden = false;
+      button.addEventListener('click', () => {
+        field.setRangeText(button.dataset.word, field.selectionStart, field.selectionEnd, 'end');
+        field.focus();
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    });
+    let wait;
+    let turn = 0;
+    letter.addEventListener('input', () => {
+      clearTimeout(wait);
+      wait = setTimeout(async () => {
+        const mine = turn += 1;
+        const form = new FormData(letter);
+        form.set('kind', 'settings-preview');
+        try {
+          const answer = await fetch(letter.action, { method: 'POST', body: form });
+          if (!answer.ok || mine !== turn) return;
+          const { subject, html } = await answer.json();
+          document.querySelector('[data-subject]').textContent = subject;
+          document.querySelector('iframe[srcdoc]').srcdoc = html;
+        } catch { /* no connection: the example stays as it was */ }
+      }, 400);
+    });
+  }
+
   // Warn before leaving with something typed but not saved.
   const edited = new Set();
   document.addEventListener('input', (event) => {

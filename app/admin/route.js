@@ -1,6 +1,9 @@
-import { accessOf, addContact, addNote, decideAccess, deleteContact, deleteLead, deleteNote, deleteNotesFor, deleteRequest, coldState, deleteSite, finishRequest, getLead, getScan, getCold, listRequests, listTeam, mailFailing, mailsForLead, notesFor, purgeOld, removeCold, saveFollowup, siteKey, storageWarning, updateCold, updateContact, updateLead, updateNote } from '../../lib/db.js';
+import { hit, accessOf, addContact, addNote, decideAccess, deleteContact, deleteLead, deleteNote, deleteNotesFor, deleteRequest, coldState, deleteSite, finishRequest, getLead, getScan, getCold, listRequests, listTeam, mailFailing, mailsForLead, notesFor, purgeOld, removeCold, saveFollowup, siteKey, storageWarning, updateCold, updateContact, updateLead, updateNote } from '../../lib/db.js';
 import { later, sendAfter } from '../../lib/after.js';
-import { mailEnabled } from '../../lib/send.js';
+import { mailOn, sendEmailNow, sendMailNow, tryMailbox } from '../../lib/send.js';
+import { exampleEmail, testEmail, WORDS } from '../../lib/mail.js';
+import { forgetSetting, GMAIL, isOn, keepSetting, lock, scriptOn, senderOf, settings, unlock, wordsOf } from '../../lib/settings.js';
+import { emailPage, PARTS, senderPage, settingsPage } from '../../lib/settings-view.js';
 import { clean, escapeHtml as e, isEmail } from '../../lib/http.js';
 import { currentUser, googleOn, safeNext, sameOrigin, signOutCookie } from '../../lib/admin-auth.js';
 import { dayText, istDay, istStamp } from '../../lib/dates.js';
@@ -60,12 +63,12 @@ const LEAD_COLUMNS = [
 // ---------- Pages ----------
 
 // Only shown when something does not work. The team cannot repair it, so it says who to tell.
-async function alerts() {
+async function alerts(owner) {
   const failing = await mailFailing();
   const list = [];
   const warning = storageWarning();
   if (warning) { console.error(warning); list.push('New work may not be kept, because the app has no safe place to store it. Please tell the person who looks after this app.'); }
-  if (!mailEnabled()) list.push('Emails are off, so the sales team gets no email about new forms. Please tell the person who looks after this app.');
+  if (!await mailOn()) list.push(`Emails are off, so the sales team gets no email about new forms. ${owner ? 'You can set them up in Settings.' : 'Please tell the owner of this admin.'}`);
   else if (failing) list.push(`${failing} email${failing === 1 ? '' : 's'} could not be sent yet. We keep trying. If this message stays, tell the person who looks after this app.`);
   return list.map((text) => `<p class="alert">${e(text)}</p>`).join('');
 }
@@ -116,14 +119,21 @@ async function showLead(email, { sites, cold, ctx }, status = 200) {
   return html(leadPage({ lead, talk, notes, site: sites.find((s) => s.host === lead.host), owners, next: cold.find((l) => l.email !== email && l.next.rank >= 90), ctx }), status);
 }
 
-const ownersOnly = (ctx) => messagePage('Only the owner can do that', 'Ask the owner to approve people or delete things. Nothing was changed.', ctx);
+async function showSettings(part, edit, ctx, status = 200) {
+  const all = await settings({ fresh: true });
+  if (Object.hasOwn(WORDS, edit || '')) return html(emailPage({ id: edit, all, ctx }), status);
+  if (edit === 'sender') return html(senderPage({ part, all, ctx }), status);
+  return html(settingsPage({ part, all, cold: part === 'cold' ? { on: instantlyOn(), state: await coldState() } : null, ctx }), status);
+}
 
-async function show(request, { name: user, owner }) {
+const ownersOnly = (ctx) => messagePage('Only the owner can do that', 'Ask the owner to approve people, change settings or delete things. Nothing was changed.', ctx);
+
+async function show(request, { name: user, owner, email }) {
   await purgeOld();
   const query = new URL(request.url).searchParams;
   const view = query.get('view');
   const [sites, requests, team, cold] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : [], loadCold()]);
-  const ctx = { user, owner, counts: menuCounts(sites, requests, team, coldWaiting(cold)), ok: query.get('ok'), part: query.get('edit') };
+  const ctx = { user, owner, email, counts: menuCounts(sites, requests, team, coldWaiting(cold)), ok: query.get('ok'), part: query.get('edit') };
   if (view === 'cold' && query.get('format') === 'fresh') return freshLeads(cold);
   if (view === 'cold') return query.get('format') === 'csv' ? csvFile('leads', LEAD_COLUMNS, chosenLeads(cold, query, user).list) : showLeads(cold, query, ctx);
   // A saved link with a period is one to the cold emails.
@@ -133,12 +143,13 @@ async function show(request, { name: user, owner }) {
   if (query.get('format') === 'csv') return csvFile('websites', WEBSITE_COLUMNS, personLines(chosenWebsites(sites, query, user).list));
   if (view === 'requests') return html(requestsPage({ requests, sites, cold, ctx }));
   if (view === 'team') return owner ? html(teamPage({ team, ctx })) : html(ownersOnly(ctx), 403);
+  if (view === 'settings') return owner ? showSettings(query.get('of') === 'emails' ? 'cold' : 'dpdp', query.get('edit'), ctx) : html(ownersOnly(ctx), 403);
   if (query.get('site')) return showSite(sites, query.get('site'), ctx);
   // These were pages of their own before. Saved links to them still work.
   if (view === 'results') return go('/admin?view=outcomes');
   if (view === 'enquiries') return go('/admin?who=filled');
   if (view === 'add') return html(addPage({ ctx }));
-  return html(websitesPage({ sites, query, alerts: await alerts(), waiting: otherWork(requests, ctx), ctx }));
+  return html(websitesPage({ sites, query, alerts: await alerts(owner), waiting: otherWork(requests, ctx), ctx }));
 }
 
 // ---------- Changes ----------
@@ -339,14 +350,101 @@ async function changeTeam(kind, form, user) {
   return `/admin?view=team&ok=${ok}`;
 }
 
+// The Settings page, also only for owners. part is 'dpdp' or 'cold'.
+const onSettings = (part, ok, edit = '') => `/admin?view=settings${part === 'cold' ? '&of=emails' : ''}${edit && `&edit=${edit}`}&ok=${ok}`;
+const mailWords = (form) => ({ subject: clean(form.get('subject'), 200).replace(/\s+/g, ' '), title: clean(form.get('title'), 200).replace(/\s+/g, ' '), body: clean(form.get('body'), 3000).replace(/\r\n?/g, '\n') });
+const SETTINGS_CHANGES = {
+  async 'settings-mail'({ form, user, id }) {
+    const words = mailWords(form);
+    if (!words.subject || !words.title || !words.body) throw new Refused('mail', 'Fill in the subject, the heading and the message.');
+    const wrong = [...`${words.subject} ${words.title} ${words.body}`.matchAll(/\{([^{}]*)\}/g)].find(([, key]) => !Object.hasOwn(WORDS[id].words, key));
+    if (wrong) throw new Refused('mail', `We do not know ${wrong[0]} in this email. ${Object.keys(WORDS[id].words).length ? `You can use ${Object.keys(WORDS[id].words).map((k) => `{${k}}`).join(', ')}.` : 'Nothing can be filled in here.'}`);
+    const same = ['subject', 'title', 'body'].every((k) => words[k] === WORDS[id][k]);
+    await keepSetting(`mail:${id}`, { on: WORDS[id].always || form.get('on') === '1', ...(!same && words) }, user);
+    return onSettings(WORDS[id].part, 'settings', id);
+  },
+  async 'settings-original'({ user, id, all }) {
+    if (isOn(all, id)) await forgetSetting(`mail:${id}`);
+    else await keepSetting(`mail:${id}`, { on: false }, user);
+    return onSettings(WORDS[id].part, 'original', id);
+  },
+  async 'settings-people'({ form, user, part }) {
+    const alertTo = clean(form.get('alertTo'), 500).split(/[\s,;]+/).filter(Boolean);
+    const wrong = alertTo.find((a) => !isEmail(a));
+    if (wrong) throw new Refused('people', `${wrong} is not a valid email address.`);
+    const replyTo = clean(form.get('replyTo'), 200);
+    if (replyTo && !isEmail(replyTo)) throw new Refused('people', 'Enter a valid email address for the answers.');
+    await keepSetting(`people:${part}`, { alertTo: [...new Set(alertTo)].join(', '), ...(part === 'dpdp' && { replyTo }) }, user);
+    return onSettings(part, 'settings');
+  },
+  async 'settings-sender'({ form, user, part, all }) {
+    const method = String(form.get('method'));
+    if ((method === 'same' && part === 'cold') || (method === 'script' && scriptOn())) {
+      await keepSetting(`send:${part}`, { method }, user);
+      return onSettings(part, 'settings');
+    }
+    if (method !== 'gmail' && method !== 'smtp') throw new Refused('sender', 'Choose how we send.');
+    const address = clean(form.get('address'), 200).toLowerCase();
+    if (!isEmail(address)) throw new Refused('sender', 'Enter a valid email address.');
+    const s = { method, address, name: clean(form.get('name'), 60).replace(/\s+/g, ' ') || 'IKF', ...(method === 'gmail' ? { ...GMAIL, user: address } : { host: clean(form.get('server'), 200).toLowerCase(), port: Number(form.get('port')), user: clean(form.get('user'), 200) || address }) };
+    const test = (process.env.ALLOW_PRIVATE_HOSTS || '').split(',').includes(`${s.host}:${s.port}`); // our own tests
+    if (!test && (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(s.host) || /\.(local|localhost|internal)$/.test(s.host))) throw new Refused('sender', 'Enter the server name, such as smtp.yourcompany.com.');
+    if (!test && s.port !== 465 && s.port !== 587) throw new Refused('sender', 'Choose port 465 or 587.');
+    const typedPassword = String(form.get('password') ?? '').trim().slice(0, 200);
+    const old = all[`send:${part}`];
+    // A saved password is only used again for the same account on the same server.
+    const kept = old?.secret && old.host === s.host && old.user === s.user ? unlock(old.secret) : '';
+    const password = (method === 'gmail' ? typedPassword.replace(/\s/g, '') : typedPassword) || kept;
+    if (!password) throw new Refused('sender', method === 'gmail' ? 'Enter the app password.' : 'Enter the password.');
+    const why = await tryMailbox({ ...s, password });
+    if (why) throw new Refused('sender', `${why} Nothing was changed.`);
+    await keepSetting(`send:${part}`, { ...s, secret: lock(password) }, user);
+    return onSettings(part, 'settings');
+  },
+  async 'settings-test'({ part, id, email, all }) {
+    if (!senderOf(all, part)) throw new Refused('people', 'Choose the account emails go out from first.');
+    if (!await hit('settings-test', 20, 3_600_000)) throw new Refused(id ? 'mail' : 'people', 'That is a lot of tests. Please wait an hour.');
+    try {
+      if (id) await sendMailNow({ to: email, part, ...exampleEmail(id, wordsOf(all, id)) });
+      else await sendMailNow({ to: email, part, ...testEmail(PARTS[part]) });
+    } catch (error) {
+      console.error('Test email:', error.message);
+      throw new Refused(id ? 'mail' : 'people', `The test email could not be sent. ${/^(Google|We|The email) /.test(error.message) ? error.message : 'Please try again in a minute.'}`);
+    }
+    return onSettings(part, 'tested', id);
+  },
+};
+async function changeSettings(kind, form, ctx) {
+  const id = String(form.get('id') || '');
+  const needsId = /-(mail|original|preview)$/.test(kind);
+  if ((needsId || id) && !Object.hasOwn(WORDS, id)) return null;
+  const part = id ? WORDS[id].part : form.get('of') === 'cold' ? 'cold' : 'dpdp';
+  if (kind === 'settings-preview') {
+    const { subject, html: body } = exampleEmail(id, { ...WORDS[id], ...mailWords(form) });
+    return Response.json({ subject, html: body }, { headers: { 'Cache-Control': 'no-store' } });
+  }
+  if (!Object.hasOwn(SETTINGS_CHANGES, kind)) return null;
+  try {
+    const next = await SETTINGS_CHANGES[kind]({ form, user: ctx.user, email: ctx.email, id, part, all: await settings({ fresh: true }) });
+    sendAfter(); // emails that waited for a working account
+    return go(next);
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    const bad = refusal(error, form);
+    delete bad.values.password;
+    if (kind === 'settings-test') bad.values = null;
+    return showSettings(part, error.form === 'mail' ? id : error.form === 'sender' ? 'sender' : '', { ...ctx, bad }, 422);
+  }
+}
+
 const refusal = (error, form) => ({ form: error.form, message: error.message, values: Object.fromEntries([...form].map(([k, v]) => [k, String(v)])) });
 
-async function change(form, { name: user, owner }) {
+async function change(form, { name: user, owner, email: mine }) {
   const kind = String(form.get('kind'));
   const id = Number(form.get('id'));
   const host = siteKey(clean(form.get('host'), 200));
   const [sites, requests, team, cold] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : [], loadCold()]);
-  const ctx = { user, owner, counts: menuCounts(sites, requests, team, coldWaiting(cold)) };
+  const ctx = { user, owner, email: mine, counts: menuCounts(sites, requests, team, coldWaiting(cold)) };
   const site = sites.find((s) => s.host === host);
   const gone = () => html(messagePage('That is not here any more', 'Someone may have deleted it. Nothing was changed.', ctx), 404);
 
@@ -355,6 +453,7 @@ async function change(form, { name: user, owner }) {
     const next = await changeTeam(kind, form, user);
     return next ? go(next) : gone();
   }
+  if (kind.startsWith('settings-')) return owner ? await changeSettings(kind, form, ctx) || gone() : html(ownersOnly(ctx), 403);
   if (kind.endsWith('-delete') && !owner) return html(ownersOnly(ctx), 403);
   if (kind === 'cold-sync') {
     const state = await syncCold();

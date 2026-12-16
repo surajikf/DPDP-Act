@@ -1,6 +1,6 @@
 import { sendAfter } from '../../../lib/after.js';
 import { saveLead } from '../../../lib/db.js';
-import { mailEnabled } from '../../../lib/send.js';
+import { willSend } from '../../../lib/send.js';
 import { normaliseUrl } from '../../../lib/netguard.js';
 import { serverError } from '../../../lib/errors.js';
 import { afterReview } from '../../../lib/followup.js';
@@ -37,7 +37,7 @@ export async function POST(request) {
     const lead = { id, created, name, email, phone, marketing, url, score: null, result, kind: 'review', reason };
     await afterReview(lead);
     sendAfter();
-    return Response.json({ ok: true, emailed: mailEnabled() });
+    return Response.json({ ok: true, emailed: await willSend('review') });
   } catch (error) {
     return serverError(error, 'We could not save your request just now. Please try again, or call us.');
   }

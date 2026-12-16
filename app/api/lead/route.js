@@ -36,7 +36,7 @@ export async function POST(request) {
   if (!result) return fail('Please run the check again');
 
   // Optional: prove the email address is real before the report opens.
-  if (verifyOn()) {
+  if (await verifyOn()) {
     const code = clean(body.code, 12);
     try {
       if (!code || body.resend === true) {
