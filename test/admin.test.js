@@ -504,17 +504,20 @@ test('the results of the websites count each month', async () => {
   assert.equal((await monthlyResults())[0].won, won + 1);
 });
 
-test('the menu has the daily work on top, and keeps Team for owners', async () => {
+test('the menu has a section for the DPDP tool and one for cold emails, and keeps Team for owners', async () => {
   const { page } = await import('../lib/admin-view.js');
   const nav = (owner) => page('x', 'websites', { owner, user: 'A', counts: { websites: 2, cold: 10 } }, '').match(/<nav[\s\S]*<\/header>/)[0];
-  const [daily, other] = nav(true).split('<div class="end">');
-  assert.match(daily, /Websites[\s\S]*>2<span class="unit"> to call<[\s\S]*Email replies[\s\S]*>10<span class="unit"> waiting<[\s\S]*Results/);
-  assert.match(other, /Data requests[\s\S]*Team[\s\S]*Open the checker[\s\S]*Sign out/);
+  const [dpdp, rest] = nav(true).split('Instantly Cold Emails</p>');
+  const [cold, other] = rest.split('<div class="end">');
+  assert.match(dpdp, /DPDP Tool Enquiries<[\s\S]*Websites[\s\S]*>2<span class="unit"> to call<[\s\S]*"[^"]*view=outcomes"[\s\S]*Results[\s\S]*Data requests/);
+  assert.match(cold, /Email replies[\s\S]*>10<span class="unit"> waiting<[\s\S]*of=emails"[\s\S]*Results/);
+  assert.doesNotMatch(dpdp, /Email replies/);
+  assert.match(other, /Team[\s\S]*Open the checker[\s\S]*Sign out/);
   assert.doesNotMatch(nav(false), /Team/);
   // On phones and tablets: the daily work in a bar, and the rest behind Menu with its own number.
   const html = page('x', 'team', { owner: true, user: 'A', counts: { websites: 2, cold: 10, requests: 1, team: 2 } }, '');
   const bar = html.match(/<div class="bar"[\s\S]*?<\/div>/)[0];
-  assert.match(bar, /Websites[\s\S]*Email replies[\s\S]*Results/);
+  assert.match(bar, /DPDP Enquiries[\s\S]*Cold Emails/);
   assert.match(html, /class="open here" popovertarget="menu"[\s\S]*?Menu[\s\S]*?>3<span/);
   assert.doesNotMatch(bar, /Data requests|Team/);
 });
