@@ -28,6 +28,7 @@ process.env.PUBLIC_URL = 'https://dpdp.example/';
 
 const { flush, queueMail } = await import('../lib/send.js');
 const { afterReport, afterReview, afterWantsFull } = await import('../lib/followup.js');
+const { validPhone } = await import('../lib/phone.js');
 const { enrich } = await import('../lib/leads.js');
 const db = await import('../lib/db.js');
 
@@ -69,6 +70,13 @@ test('pressing "I need this soon" alerts sales', async () => {
   await afterWantsFull({ id: 3, name: 'Meera', email: 'm@example.in', phone: '', url: result.finalUrl, score: 60, result: JSON.stringify(result) });
   await flush();
   assert.match(mails()[0].html, /Asked for the complete report, and needs it soon/);
+  assert.match(mails()[0].html, /Call within the hour/);
+  assert.match(mails()[0].subject, /^URGENT, needs it soon: example\.in · Meera/);
+});
+
+test('only phone numbers that can be called are accepted', () => {
+  for (const good of ['9876543210', '98765 43210', '+91 98765 43210', '+91-9876543210', '09876543210', '0091 98765 43210', '020 4000 1234', '(020) 40001234', '+44 20 7946 0958', '+971 50 123 4567']) assert.ok(validPhone(good), good);
+  for (const bad of ['999999999', '98765432101', '+91 98765 4321', '1234567', '0000000000', 'abc', '+1 23']) assert.ok(!validPhone(bad), bad);
 });
 
 test('a failed check becomes a hot review lead', async () => {

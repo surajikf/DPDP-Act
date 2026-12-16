@@ -7,6 +7,7 @@ import { afterReview } from '../../../lib/followup.js';
 import { BRAND } from '../../../lib/brand.js';
 import { consentRecord } from '../../../lib/consent.js';
 import { allow, clientIp, clean, fail, isEmail, readJson } from '../../../lib/http.js';
+import { PHONE_HELP, validPhone } from '../../../lib/phone.js';
 
 export const runtime = 'nodejs';
 
@@ -24,7 +25,7 @@ export async function POST(request) {
   const phone = clean(body.phone, 20);
   if (!name) return fail('Enter your name');
   if (!isEmail(email)) return fail('Enter a valid email address');
-  if (phone && !/^\+?[\d\s()-]{7,20}$/.test(phone)) return fail('Enter a valid phone number or leave it empty');
+  if (phone && !validPhone(phone)) return fail(`${PHONE_HELP} Or leave it empty.`);
   if (body.consent !== true) return fail('Tick the consent box so we can contact you');
 
   const marketing = body.marketing === true;

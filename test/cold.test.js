@@ -248,6 +248,39 @@ test('wrong entries are refused and what was typed is kept', async () => {
   assert.deepEqual([l.name, l.phone, l.role], ['Ravi S', '+91 91234 56789', 'Director'], 'a new copy keeps corrections');
 });
 
+test('an email passed to a colleague is not an answer, and a colleague is not the customer', async () => {
+  const who = 'nita@newco.test';
+  const mail = (id, hours, ue_type, from, to, text) => ({ id, lead: who, ue_type, timestamp_email: at(hours), from_address_email: from, to_address_email_list: to, eaccount: 'tanya@ikf-mail.test', subject: 'Hello', body: { text } });
+  fake.leads.push(lead(who, { first_name: 'Nita', timestamp_last_reply: at(20), timestamp_last_contact: at(22) }));
+  fake.mails.push(mail('n1', 40, 1, 'tanya@ikf-mail.test', who, 'Open to a call?'), mail('n2', 30, 2, who, 'tanya@ikf-mail.test', 'Yes, please write to me'),
+    mail('n3', 22, 3, 'tanya@ikf-mail.test', 'boss@ikf.co.in,vik@ikf.co.in', 'See below'), mail('n4', 20, 2, 'Boss <boss@ikf.co.in>', 'tanya@ikf-mail.test', 'Please look into this lead\nM: +91 90000 22222'));
+  await syncCold();
+  let l = await db.getCold(who);
+  assert.deepEqual([l.status, l.answered_at, l.our_at, l.phone, l.reply_text], ['new', '', '', '', 'Yes, please write to me']);
+  assert.equal(coldNext(l).why, 'Passed to a colleague, but we see no answer to them');
+  assert.match(await open(`?lead=${who}`), /only to a colleague/);
+  // What the first version saved is put right: the forward as the answer, the colleague's phone number.
+  await db.updateCold(who, { wrote_at: '', answered_at: l.passed_at, status: 'contacted', phone: '+91 90000 22222', phone_from: 'email' });
+  await syncCold();
+  l = await db.getCold(who);
+  assert.deepEqual([l.status, l.answered_at, l.phone], ['new', '', '']);
+  // They wrote from another address, and the answer went there.
+  fake.mails.push(mail('n5', 2, 3, 'tanya@ikf-mail.test', 'nita.private@mail.test', 'Here is our proposal'));
+  Object.assign(fake.leads.at(-1), { timestamp_last_contact: new Date(Date.now() + 1000).toISOString() });
+  await syncCold();
+  l = await db.getCold(who);
+  assert.deepEqual([l.status, coldNext(l).rank, l.answered_at], ['contacted', 30, l.our_at]);
+  await db.removeCold(who);
+});
+
+test('choosing a status by hand counts as dealing with the lead', async () => {
+  const mina = 'mina@oldco.test';
+  await db.updateCold(mina, { wrote_at: at(3), our_at: '', touched: '' });
+  assert.equal(coldNext(await db.getCold(mina)).rank, 100);
+  await send({ kind: 'cold-edit', email: mina, status: 'met', owner: '', value: '', next_call: '' });
+  assert.notEqual(coldNext(await db.getCold(mina)).rank, 100);
+});
+
 test('calls to leads do not count as calls about websites', async () => {
   const [, , lines] = await db.countable('2000');
   assert.equal(lines.length, 0);

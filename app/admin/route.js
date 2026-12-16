@@ -7,9 +7,10 @@ import { dayText, istDay, istStamp } from '../../lib/dates.js';
 import { afterCall, callLine, loadSites, monthlyResults, OUTCOMES, STATUSES, statusLine } from '../../lib/pipeline.js';
 import { addPage, chosenWebsites, confirmPage, loginPage, menuCounts, messagePage, requestsPage, sitePage, teamPage, todayPage, websitesPage } from '../../lib/admin-view.js';
 import { coldLink, chosenLeads, leadPage, leadsPage, rupees } from '../../lib/cold-view.js';
-import { afterContact, milestones, COLD, COLD_OUTCOMES, coldNext, coldWaiting, conversation, loadCold, pushStatus, syncCold, syncDue } from '../../lib/cold.js';
+import { afterContact, milestones, COLD, COLD_OUTCOMES, coldNext, coldWaiting, conversation, facts, loadCold, pushStatus, syncCold, syncDue } from '../../lib/cold.js';
 import { coldResults } from '../../lib/cold-results.js';
 import { outcomesPage } from '../../lib/cold-results-view.js';
+import { PHONE_HELP, validPhone } from '../../lib/phone.js';
 import { instantlyOn } from '../../lib/instantly.js';
 import { withBase } from '../../lib/base.js';
 
@@ -100,7 +101,7 @@ async function showLead(email, { sites, cold, ctx }, status = 200) {
   const kept = await getCold(email);
   if (!kept) return html(messagePage('That lead is not here', 'It may have been deleted, or the address has a typing mistake.', ctx), 404);
   const [talk, notes] = await Promise.all([conversation(kept), notesFor(noteKey(email))]);
-  const lead = { ...kept, status: COLD[kept.status] ? kept.status : 'new', next: coldNext(kept), ...(talk.phone && { phone: talk.phone, phone_from: 'email' }) };
+  const lead = { ...facts(talk.lead), status: COLD[talk.lead.status] ? talk.lead.status : 'new', next: coldNext(talk.lead) };
   const owners = [...new Set([ctx.user, ...cold.map((l) => l.owner), ...sites.map((s) => s.owner)].filter(Boolean))].sort();
   return html(leadPage({ lead, talk, notes, site: sites.find((s) => s.host === lead.host), owners, ctx }), status);
 }
@@ -135,12 +136,11 @@ class Refused extends Error {
   constructor(form, message) { super(message); this.form = form; }
 }
 
-const PHONE = /^\+?[\d\s()-]{7,20}$/;
 function person(form, id, emailNeeded) {
   const p = { name: clean(form.get('name'), 100), role: clean(form.get('role'), 60), email: clean(form.get('email'), 200), phone: clean(form.get('phone'), 20) };
   if (!p.name) throw new Refused(id, 'Enter a name.');
   if ((p.email || emailNeeded) && !isEmail(p.email)) throw new Refused(id, 'Enter a valid email address.');
-  if (p.phone && !PHONE.test(p.phone)) throw new Refused(id, 'Enter a valid phone number, such as +91 98765 43210.');
+  if (p.phone && !validPhone(p.phone)) throw new Refused(id, PHONE_HELP);
   if (!p.email && !p.phone) throw new Refused(id, 'Enter a phone number or an email address.');
   return p;
 }
@@ -272,7 +272,9 @@ const LEAD_CHANGES = {
     const typedValue = clean(form.get('value'), 16).replace(/[₹,\s]/g, '');
     if (typedValue && !(/^\d{1,10}$/.test(typedValue) && Number(typedValue) <= 2_000_000_000)) throw new Refused('cold-edit', 'Enter the value in numbers only, such as 150000.');
     const value = Number(typedValue) || null;
-    const told = await saveLeadWork(l, { status, next_call: day, owner, value });
+    // Choosing another status means someone dealt with this lead.
+    const now = new Date().toISOString();
+    const told = await saveLeadWork(l, { status, next_call: day, owner, value, ...(status !== l.status && status !== 'new' && { touched: now, answered_at: l.answered_at || now }) });
     const changes = [
       status !== l.status && `Status: ${COLD[l.status].label} to ${COLD[status].label}.`,
       day !== l.next_call && (day ? `Next call or meeting ${dayText(day)}.` : 'Next call removed.'),
@@ -285,7 +287,7 @@ const LEAD_CHANGES = {
   async 'cold-person'({ form, lead: l }) {
     const p = { name: clean(form.get('name'), 100), phone: clean(form.get('phone'), 20), role: clean(form.get('role'), 100), company: clean(form.get('company'), 160) };
     if (!p.name) throw new Refused('cold-person', 'Enter a name.');
-    if (p.phone && !PHONE.test(p.phone)) throw new Refused('cold-person', 'Enter a valid phone number, such as +91 98765 43210.');
+    if (p.phone && !validPhone(p.phone)) throw new Refused('cold-person', PHONE_HELP);
     await updateCold(l.email, { ...p, phone_from: 'team' });
     return onLead(l.email, 'contact');
   },
