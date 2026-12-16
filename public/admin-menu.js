@@ -10,7 +10,7 @@
   // Tells screen readers and the tooltip what the button does now.
   function label() {
     const small = root.dataset.menu === 'small';
-    const fold = document.querySelector('.fold');
+    const fold = document.querySelector('.side .fold');
     if (!fold) return;
     fold.hidden = false;
     fold.setAttribute('aria-expanded', String(!small));
@@ -20,7 +20,7 @@
 
   document.addEventListener('DOMContentLoaded', label);
   document.addEventListener('click', (event) => {
-    if (!event.target.closest('.fold')) return;
+    if (!event.target.closest('.side .fold')) return;
     root.dataset.menu = root.dataset.menu === 'small' ? 'full' : 'small';
     keep('admin-menu', root.dataset.menu);
     label();

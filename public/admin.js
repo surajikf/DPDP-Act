@@ -46,7 +46,7 @@
       // A meeting without a date is refused by the server, which says what is missing.
       if (picked || button.dataset.askDate === undefined) {
         event.preventDefault();
-        ask({ title: button.dataset.askTitle, lines: button.dataset.ask.replace('{day}', picked ? dayText(picked) : button.dataset.askDay).split('\n'), yes: 'Yes, save', no: 'Cancel' }, () => {
+        ask({ title: button.dataset.askTitle, lines: button.dataset.ask.replace('{day}', picked ? dayText(picked) : button.dataset.askDay).split('\n'), yes: button.dataset.askYes || 'Yes, save', no: 'Cancel' }, () => {
           sure = button;
           form.requestSubmit(button);
           sure = null;
@@ -184,6 +184,10 @@
   addEventListener('scroll', () => tip.remove(), { passive: true });
 
   // Open the section a link points to, such as #contact-3.
-  const target = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
-  if (target && target.tagName === 'DETAILS') target.open = true;
+  const openTarget = () => {
+    const target = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+    if (target && target.tagName === 'DETAILS') target.open = true;
+  };
+  openTarget();
+  addEventListener('hashchange', openTarget);
 })();

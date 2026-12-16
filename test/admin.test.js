@@ -164,17 +164,16 @@ test('the first tab lists every website, the others one step each, and our own s
   assert.ok(html.indexOf('shop.test') < html.indexOf('mail.test'));
   assert.match(html, /Low score and left a phone number/);
   assert.match(html, /href="tel:\+919000000000"/);
-  assert.match(html, /Start here[\s\S]*site=shop\.test[\s\S]*site=mail\.test[\s\S]*Left an email address, no phone/);
+  assert.match(html, /site=shop\.test[\s\S]*How did it go\?[\s\S]*site=mail\.test[\s\S]*Left an email address, no phone/);
   const all = await see('/admin');
-  assert.ok(['shop.test', 'mail.test', 'quiet.test'].every((host) => all.includes(`site=${host}`)) && !all.includes('Start here'));
+  assert.ok(['shop.test', 'mail.test', 'quiet.test'].every((host) => all.includes(`site=${host}`)) && !all.includes('How did it go?'));
   assert.match(all, /site=quiet\.test[\s\S]*Form not filled[\s\S]*Add contact/);
   assert.ok(!all.includes('site=ikf.co.in'));
-  assert.match(html, /Ours and ignored 1/);
+  assert.match(html, /Left out 1/);
   const sizes = [...html.matchAll(/<a href="[^"]*"(?: aria-current="true")?>(All websites|Call now|Call later|No contact yet|Finished) <b>(\d+)<\/b><\/a>/g)].map((m) => Number(m[2]));
   assert.equal(sizes[0], sizes.slice(1).reduce((a, b) => a + b, 0), 'every website is in one step, so the numbers add up');
   const calls = await see('/admin?show=calls');
   assert.ok(calls.includes('site=mail.test') && !calls.includes('site=quiet.test'));
-  assert.ok(!(await see('/admin?show=calls&sort=recent')).includes('Start here'), 'another order is a plain list');
   assert.ok(!html.includes('site=ikf.co.in'));
 });
 
@@ -510,12 +509,33 @@ test('a result button says what will happen before it saves', async () => {
 test('a website page names the next step, and what follows', async () => {
   await db.saveScan(scanOf('steps.test', 40));
   const next = async () => (await see('/admin?site=steps.test')).match(/<div class="next[^"]*"><div>([\s\S]*?)<\/div>/)[1];
-  assert.match(await next(), /find a phone number or email[\s\S]*moves to “Call now”/);
-  assert.match(await see('/admin?site=steps.test'), /num now"><i>1<\/i>Who to call[\s\S]*Form not filled/);
+  assert.match(await next(), /find someone to call[\s\S]*moves to “Call now”/);
+  const before = await see('/admin?site=steps.test');
+  assert.match(before, /Form not filled[\s\S]*Save and start calling/);
+  assert.ok(!before.includes('class="num'), 'one thing to do, so no steps yet');
+  assert.match(before, /Who looks after your website/);
   await post({ kind: 'contact-add', host: 'steps.test', form: 'contact-new', name: 'Uma', phone: '98765 43210', email: '' });
   assert.match(await next(), /Call Uma\. Then save what happened/);
+  assert.match(await see('/admin?site=steps.test'), /num now"><i>2<\/i>Call them[\s\S]*Hello Uma, this is Priya from IKF[\s\S]*scored 40 out of 100/);
   await post({ kind: 'call', host: 'steps.test', outcome: 'callback' });
   assert.match(await next(), /Next call: [\s\S]*Nothing to do until then/);
   await post({ kind: 'call', host: 'steps.test', outcome: 'won' });
   assert.match(await next(), /became a client[\s\S]*Nothing more to do/);
+});
+
+test('only the button in the menu folds the menu', async () => {
+  await db.saveScan(scanOf('menu.test', 40));
+  const html = await see('/admin?site=menu.test');
+  assert.equal([...html.matchAll(/class="(?:[^"]* )?fold(?: [^"]*)?"/g)].length, 1);
+});
+
+test('an ignored website can be brought back with one tap, our own cannot', async () => {
+  await db.saveScan(scanOf('back.test', 40));
+  await post({ kind: 'followup', host: 'back.test', status: 'ignore', next_call: '', owner: 'Ravi' });
+  const list = await see('/admin?show=hidden');
+  assert.equal(list.split('>Bring back<').length - 1, 1, 'not for our own website');
+  assert.match(list, /Bring back back\.test\?/);
+  await post({ kind: 'followup', host: 'back.test', status: 'new', owner: 'Ravi', outcome: 'back' });
+  assert.equal((await db.followupOf('back.test')).owner, 'Ravi');
+  assert.match(await see('/admin?show=find'), /site=back\.test/);
 });
