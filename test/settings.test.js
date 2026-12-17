@@ -96,6 +96,13 @@ test('a locked password cannot be opened with another secret or when it was chan
 test('emails go out from the mailbox, with the words and to the people that were saved', async () => {
   await send({ kind: 'settings-people', of: 'dpdp', alertTo: 'a@ikf.test, b@ikf.test', replyTo: 'answers@ikf.test' });
   assert.match(await (await send({ kind: 'settings-people', of: 'dpdp', alertTo: 'a@ikf.test, nonsense' })).text(), /nonsense is not a valid email address/);
+  // One box for each person, as the page sends them. A wrong one keeps all the others on the page.
+  const boxes = (...to) => { const f = new URLSearchParams({ kind: 'settings-people', of: 'dpdp', replyTo: 'answers@ikf.test' }); to.forEach((a) => f.append('alertTo', a)); return send(f); };
+  const wrong = await (await boxes('a@ikf.test', 'nonsense', 'b@ikf.test')).text();
+  for (const a of ['a@ikf.test', 'nonsense', 'b@ikf.test']) assert.ok(wrong.includes(`value="${a}"`), a);
+  assert.match(await (await boxes(...Array.from({ length: 21 }, (_, i) => `p${i}@ikf.test`))).text(), /up to 20 people/);
+  await boxes('a@ikf.test', '', 'B@ikf.test', 'a@ikf.test');
+  assert.equal((await settings({ fresh: true }))['people:dpdp'].alertTo, 'a@ikf.test, b@ikf.test');
   const saved = await send({ kind: 'settings-mail', id: 'review', on: '1', subject: 'Hello {name}', title: 'About {website}', body: 'Dear {name},\r\n\r\nWe look at *{website}* today.' });
   assert.equal(saved.headers.get('location'), '/admin?view=settings&edit=review&ok=settings');
   box.received.length = 0;

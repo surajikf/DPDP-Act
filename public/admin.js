@@ -310,6 +310,47 @@
   });
   addEventListener('scroll', () => tip.remove(), { passive: true });
 
+  // The people who get the alerts: one box each, with buttons to add and remove. Nothing is kept until Save.
+  document.querySelectorAll('[data-people]').forEach((group) => {
+    const list = group.querySelector('.ones');
+    const add = group.querySelector('[data-add]');
+    const boxes = () => [...list.querySelectorAll('.one')];
+    const tidy = () => {
+      const all = boxes();
+      add.hidden = all.length >= Number(group.dataset.people);
+      all.forEach((one, i) => {
+        const input = one.querySelector('input');
+        const remove = one.querySelector('[data-remove]');
+        input.setAttribute('aria-label', `Email address ${i + 1}`);
+        remove.hidden = all.length === 1 && !input.value;
+        remove.setAttribute('aria-label', `Remove ${input.value || 'this empty box'}`);
+      });
+    };
+    add.addEventListener('click', () => {
+      // An empty box is used first, so that they do not pile up.
+      let one = boxes().find((x) => !x.querySelector('input').value);
+      if (!one) {
+        one = boxes()[0].cloneNode(true);
+        one.querySelector('input').value = '';
+        list.append(one);
+      }
+      tidy();
+      one.querySelector('input').focus();
+    });
+    list.addEventListener('click', (event) => {
+      const one = event.target.closest('[data-remove]')?.closest('.one');
+      if (!one) return;
+      const at = boxes().indexOf(one);
+      if (boxes().length > 1) one.remove(); else one.querySelector('input').value = '';
+      tidy();
+      const near = (boxes()[at] || boxes().at(-1)).querySelector('input');
+      near.dispatchEvent(new Event('input', { bubbles: true })); // counts as a change that is not saved yet
+      near.focus();
+    });
+    list.addEventListener('input', tidy);
+    tidy();
+  });
+
   // Open the section a link points to, such as #contact-3.
   const openTarget = () => {
     const target = location.hash.length > 1 && document.getElementById(location.hash.slice(1));

@@ -3,7 +3,7 @@ import { later, sendAfter } from '../../lib/after.js';
 import { mailOn, sendEmailNow, sendMailNow, tryMailbox } from '../../lib/send.js';
 import { exampleEmail, testEmail, WORDS } from '../../lib/mail.js';
 import { forgetSetting, GMAIL, isOn, keepSetting, lock, scriptOn, senderOf, settings, unlock, wordsOf } from '../../lib/settings.js';
-import { emailPage, PARTS, senderPage, settingsPage } from '../../lib/settings-view.js';
+import { emailPage, MOST_ALERTS, PARTS, senderPage, settingsPage } from '../../lib/settings-view.js';
 import { clean, escapeHtml as e, isEmail } from '../../lib/http.js';
 import { currentUser, googleOn, safeNext, sameOrigin, signOutCookie } from '../../lib/admin-auth.js';
 import { dayText, istDay, istStamp } from '../../lib/dates.js';
@@ -389,12 +389,15 @@ const SETTINGS_CHANGES = {
     return onSettings(WORDS[id].part, 'original', id);
   },
   async 'settings-people'({ form, user, part }) {
-    const alertTo = clean(form.get('alertTo'), 500).split(/[\s,;]+/).filter(Boolean);
+    // One box for each person. A box may also hold several, with commas between them.
+    const alertTo = [...new Set(form.getAll('alertTo').join(',').toLowerCase().split(/[\s,;]+/).filter(Boolean))];
+    form.set('alertTo', alertTo.join(', ')); // all of them are shown again when something is wrong
+    if (alertTo.length > MOST_ALERTS) throw new Refused('people', `You can add up to ${MOST_ALERTS} people.`);
     const wrong = alertTo.find((a) => !isEmail(a));
     if (wrong) throw new Refused('people', `${wrong} is not a valid email address.`);
     const replyTo = clean(form.get('replyTo'), 200);
     if (replyTo && !isEmail(replyTo)) throw new Refused('people', 'Enter a valid email address for the answers.');
-    await keepSetting(`people:${part}`, { alertTo: [...new Set(alertTo)].join(', '), ...(part === 'dpdp' && { replyTo }) }, user);
+    await keepSetting(`people:${part}`, { alertTo: alertTo.join(', '), ...(part === 'dpdp' && { replyTo }) }, user);
     return onSettings(part, 'settings');
   },
   async 'settings-sender'({ form, user, part, all }) {
