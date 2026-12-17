@@ -100,9 +100,15 @@ test('emails go out from the mailbox, with the words and to the people that were
   const boxes = (...to) => { const f = new URLSearchParams({ kind: 'settings-people', of: 'dpdp', replyTo: 'answers@ikf.test' }); to.forEach((a) => f.append('alertTo', a)); return send(f); };
   const wrong = await (await boxes('a@ikf.test', 'nonsense', 'b@ikf.test')).text();
   for (const a of ['a@ikf.test', 'nonsense', 'b@ikf.test']) assert.ok(wrong.includes(`value="${a}"`), a);
-  assert.match(await (await boxes(...Array.from({ length: 21 }, (_, i) => `p${i}@ikf.test`))).text(), /up to 20 people/);
+  assert.match(await (await boxes(...Array.from({ length: 21 }, (_, i) => `p${i}@ikf.test`))).text(), /up to 20 addresses/);
   await boxes('a@ikf.test', '', 'B@ikf.test', 'a@ikf.test');
   assert.equal((await settings({ fresh: true }))['people:dpdp'].alertTo, 'a@ikf.test, b@ikf.test');
+  // Replies can go to several inboxes too. A wrong one is named.
+  const two = new URLSearchParams({ kind: 'settings-people', of: 'dpdp', alertTo: 'a@ikf.test' }); ['one@ikf.test', 'two@ikf.test'].forEach((a) => two.append('replyTo', a));
+  await send(two);
+  assert.equal((await settings({ fresh: true }))['people:dpdp'].replyTo, 'one@ikf.test, two@ikf.test');
+  assert.match(await (await send({ kind: 'settings-people', of: 'dpdp', replyTo: 'one@ikf.test, oops' })).text(), /oops is not a valid email address/);
+  await send({ kind: 'settings-people', of: 'dpdp', alertTo: 'a@ikf.test, b@ikf.test', replyTo: 'answers@ikf.test' });
   const saved = await send({ kind: 'settings-mail', id: 'review', on: '1', subject: 'Hello {name}', title: 'About {website}', body: 'Dear {name},\r\n\r\nWe look at *{website}* today.' });
   assert.equal(saved.headers.get('location'), '/admin?view=settings&edit=review&ok=settings');
   box.received.length = 0;
@@ -110,6 +116,7 @@ test('emails go out from the mailbox, with the words and to the people that were
   await flush();
   const [visitor, sales] = [box.received.find((m) => m.to[0] === 'ravi@shop.test'), box.received.find((m) => m.to.length === 2)];
   assert.match(visitor.raw, /From: IKF <sales@ikf.test>/);
+  assert.match(visitor.raw, /Reply-To: answers@ikf.test\r?\n/);
   assert.match(visitor.raw, /Reply-To: answers@ikf.test/);
   assert.match(visitor.raw, /We look at <b>shop.test<\/b> today/);
   assert.match(visitor.raw, /&lt;b&gt;Ravi/, 'what people type cannot become part of the design');

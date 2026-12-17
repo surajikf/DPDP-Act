@@ -390,14 +390,14 @@ const SETTINGS_CHANGES = {
   },
   async 'settings-people'({ form, user, part }) {
     // One box for each person. A box may also hold several, with commas between them.
-    const alertTo = [...new Set(form.getAll('alertTo').join(',').toLowerCase().split(/[\s,;]+/).filter(Boolean))];
-    form.set('alertTo', alertTo.join(', ')); // all of them are shown again when something is wrong
-    if (alertTo.length > MOST_ALERTS) throw new Refused('people', `You can add up to ${MOST_ALERTS} people.`);
-    const wrong = alertTo.find((a) => !isEmail(a));
+    const listed = (name) => { const list = [...new Set(form.getAll(name).join(',').toLowerCase().split(/[\s,;]+/).filter(Boolean))]; form.set(name, list.join(', ')); return list; };
+    const alertTo = listed('alertTo'); // all of them are shown again when something is wrong
+    const answers = listed('replyTo');
+    if (alertTo.length > MOST_ALERTS || answers.length > MOST_ALERTS) throw new Refused('people', `You can add up to ${MOST_ALERTS} addresses in each list.`);
+    const wrong = [...alertTo, ...answers].find((a) => !isEmail(a));
     if (wrong) throw new Refused('people', `${wrong} is not a valid email address.`);
-    const replyTo = clean(form.get('replyTo'), 200);
-    if (replyTo && !isEmail(replyTo)) throw new Refused('people', 'Enter a valid email address for the answers.');
-    await keepSetting(`people:${part}`, { alertTo: alertTo.join(', '), ...(part === 'dpdp' && { replyTo }) }, user);
+    // Empty replies: the address in lib/brand.js, as before.
+    await keepSetting(`people:${part}`, { alertTo: alertTo.join(', '), ...(part === 'dpdp' && { replyTo: answers.join(', ') }) }, user);
     return onSettings(part, 'settings');
   },
   async 'settings-sender'({ form, user, part, all }) {
