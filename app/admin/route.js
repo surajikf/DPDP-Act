@@ -23,7 +23,7 @@ export const maxDuration = 60;
 
 // Nothing from other websites may run here, and these pages may not be put inside others.
 // Pictures are allowed because the copies of sent emails show the IKF logo.
-const CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: https:; frame-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; font-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: https:; frame-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 const html = (body, status = 200, headers = {}) => new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, ...headers } });
 const go = (path, headers = {}) => new Response(null, { status: 303, headers: { Location: withBase(path), 'Cache-Control': 'no-store', ...headers } });
 

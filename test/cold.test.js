@@ -113,7 +113,7 @@ test('whoever waits for our reply comes first', () => {
 test('positive leads are copied with their reply and phone number', async () => {
   const page = await open('?view=cold');
   assert.match(page, /Ravi Shah/);
-  assert.match(page, /Yes, call me &lt;script&gt;/);
+  assert.match(page, /<mark>Yes, call<\/mark> me &lt;script&gt;/);
   assert.match(page, /Call Ravi Shah first[\s\S]*Call Ravi</, 'someone who asks for a call is called');
   assert.doesNotMatch(page, /gone@no\.test/);
   const everyone = await open('?view=cold&show=every');
@@ -396,7 +396,7 @@ test('one tap takes someone who was already answered off the list', async () => 
   fake.mails.push({ id: 'o1', lead: EMAIL, ue_type: 2, timestamp_email: wrote, from_address_email: EMAIL, body: { text: 'What are your charges?' } });
   await syncCold();
   let page = await open('?view=cold&show=answer&q=omar');
-  assert.match(page, /Wants a price[\s\S]*Waiting 4 days/);
+  assert.match(page, /aria-label="Waiting 4 days"[\s\S]*<b>Wants a price<\/b>[\s\S]*Ask what they need[\s\S]*What are your <mark>charges<\/mark>\?/);
   assert.match(page, /Last reply: <time datetime="[^"]+">\w{3}, \d{1,2} \w{3,4}, \d{1,2}:\d\d [ap]m</);
   assert.match(await open('?view=cold&show=answer&want=price'), /Omar Khan/);
   assert.doesNotMatch(await open('?view=cold&show=answer&want=colleague'), /Omar Khan/);
@@ -413,6 +413,17 @@ test('one tap takes someone who was already answered off the list', async () => 
   const back = await db.getCold(EMAIL);
   assert.deepEqual([back.status, back.next_call, back.owner, back.answered_at], ['new', '', '', '']);
   assert.match(await open('?view=cold&show=answer&q=omar'), /Omar Khan/);
+});
+
+test('a long reply is shown from the sentence that says what they want', async () => {
+  const EMAIL = 'lata@longmail.test';
+  const text = `${'We are a family company from Pune and we make steel parts. '.repeat(4)}<b>Please</b> send your quotation for a new website. ${'We are open all week. '.repeat(20)}`;
+  fake.leads.push(lead(EMAIL, { first_name: 'Lata', last_name: 'More', timestamp_last_reply: at(1), timestamp_last_contact: at(200) }));
+  fake.mails.push({ id: 'lm1', lead: EMAIL, ue_type: 2, timestamp_email: at(1), from_address_email: EMAIL, body: { text } });
+  await syncCold();
+  const page = await open('?view=cold&show=answer&q=lata');
+  assert.match(page, /<p>“…&lt;b&gt;Please&lt;\/b&gt; send your <mark>quotation<\/mark> for a new website\.[^<]*…”<\/p>/);
+  assert.match(page, /aria-label="(New today|Waiting 1 day)"/);
 });
 
 test('the filters only offer what makes a difference', async () => {

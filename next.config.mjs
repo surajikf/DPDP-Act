@@ -22,6 +22,7 @@ export default {
     // Keep the admin page and the API out of search results.
     const noindex = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }];
     return [
+      { source: '/fonts/:path*', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
       { source: '/admin', headers: noindex },
       { source: '/api/:path*', headers: noindex },
       {

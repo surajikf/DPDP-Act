@@ -8,7 +8,7 @@ import { loginPage } from '../../../../lib/admin-view.js';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; font-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 const refuse = (error, next, status = 403, note = '') => new Response(loginPage({ error, note, next }), { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP } });
 function go(location, ...cookies) {
   const headers = new Headers({ Location: location, 'Cache-Control': 'no-store' });
