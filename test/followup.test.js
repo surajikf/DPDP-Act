@@ -44,7 +44,7 @@ const result = {
 };
 const mails = () => received.filter((r) => r.type === 'mail');
 
-test('a hot lead alerts sales, gets no report by email, and a recheck is booked for later', async () => {
+test('a hot lead alerts sales, gets a confirmation without the full audit, and a recheck is booked for later', async () => {
   const lead = { id: 1, scanId: 's1', created: result.scannedAt, name: 'Asha', email: 'asha@example.in', phone: '+91 90000 00000', marketing: true, url: result.finalUrl, score: 42, result };
   await afterReport(lead);
   await flush();
@@ -52,7 +52,12 @@ test('a hot lead alerts sales, gets no report by email, and a recheck is booked 
   assert.equal(alert.to, '', 'alerts go to the sales team set in the script');
   assert.match(alert.subject, /^Hot lead: example\.in · Asha · 42\/100/);
   assert.match(alert.html, /tel:\+919000000000/);
-  assert.equal(mails().length, 1, 'the recheck email waits 30 days');
+  const confirmation = mails()[1];
+  assert.equal(confirmation.to, 'asha@example.in');
+  assert.equal(confirmation.subject, 'We have received your DPDP enquiry for example.in');
+  assert.match(confirmation.html, /Thank you, Asha\.[\s\S]*on \+91 90000 00000 or by email[\s\S]*>42<[\s\S]*High risk[\s\S]*Your 2 biggest risks[\s\S]*No tracking before consent/);
+  assert.ok(!/api\/report|Google Analytics loads first|\bFix:/.test(confirmation.html), 'what we found and the fixes stay with the team');
+  assert.equal(mails().length, 2, 'the recheck email waits 30 days');
   assert.equal(await db.mailScheduled(), 1);
 });
 
@@ -60,7 +65,7 @@ test('every enquiry reaches sales, and no recheck is booked without marketing co
   received.length = 0;
   await afterReport({ id: 2, name: 'Ravi', email: 'ravi@example.in', phone: '', marketing: false, url: result.finalUrl, score: 88, result: { ...result, score: 88, grade: 'A' } });
   await flush();
-  assert.deepEqual(mails().map((m) => m.to), ['']);
+  assert.deepEqual(mails().map((m) => m.to), ['', 'ravi@example.in']);
   assert.match(mails()[0].subject, /^New enquiry: example\.in · Ravi/);
   assert.equal(await db.mailScheduled(), 1, 'still only the first lead');
 });
@@ -72,6 +77,18 @@ test('pressing "I need this soon" alerts sales', async () => {
   assert.match(mails()[0].html, /Asked for the complete report, and needs it soon/);
   assert.match(mails()[0].html, /Call within the hour/);
   assert.match(mails()[0].subject, /^URGENT, needs it soon: example\.in · Meera/);
+});
+
+test('the confirmation never carries a link or a message typed as a name, and nobody is flooded', async () => {
+  const { greetingName, receivedEmail } = await import('../lib/mail.js');
+  assert.deepEqual(['Dr. Asha Rao', 'रवि शाह', 'Anne-Marie', 'www.evil.test', 'https://evil.test win', '<b>x</b>', ''].map(greetingName), ['Asha', 'रवि', 'Anne-Marie', 'there', 'there', 'there', 'there']);
+  const good = receivedEmail({ name: 'Asha', phone: '', url: result.finalUrl, result: { score: 95, risk: 'Low', counts: { fail: 0, review: 0, pass: 20 }, findings: [] } });
+  assert.match(good.html, /We found no open problems/);
+  assert.match(good.text, /contact you soon by email\./);
+  received.length = 0;
+  for (let i = 0; i < 5; i += 1) await afterReport({ id: 20 + i, name: 'Ira', email: i % 2 ? 'ira@example.in' : 'IRA@example.in', phone: '', marketing: false, url: result.finalUrl, score: 88, result });
+  await flush();
+  assert.deepEqual([mails().filter((m) => m.to === '').length, mails().filter((m) => m.to).length], [5, 3], 'sales hears about all of them');
 });
 
 test('only phone numbers that can be called are accepted', () => {
@@ -96,13 +113,14 @@ test('a failing email stays queued for a retry', async () => {
   refuseMail = true;
   await afterReport({ id: 5, name: 'Dev', email: 'd@example.in', phone: '', marketing: false, url: result.finalUrl, score: 80, result });
   await flush();
-  assert.equal(await db.mailFailing(), 1);
+  assert.equal(await db.mailFailing(), 2, 'the alert and the confirmation');
   assert.equal((await db.dueMail()).length, 0, 'not retried straight away');
   refuseMail = false;
 });
 
 test('every email about an enquiry is recorded with what happened to it', async () => {
-  const [alert, recheck] = await db.mailsForLead(1);
+  const [alert, confirmation, recheck] = await db.mailsForLead(1);
+  assert.equal(confirmation.recipient, 'asha@example.in');
   assert.equal(alert.recipient, '', 'the sales team');
   assert.equal(alert.status, 'sent');
   assert.ok(alert.sent_at);

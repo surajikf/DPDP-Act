@@ -360,8 +360,15 @@ const SETTINGS_CHANGES = {
     const wrong = [...`${words.subject} ${words.title} ${words.body}`.matchAll(/\{([^{}]*)\}/g)].find(([, key]) => !Object.hasOwn(WORDS[id].words, key));
     if (wrong) throw new Refused('mail', `We do not know ${wrong[0]} in this email. ${Object.keys(WORDS[id].words).length ? `You can use ${Object.keys(WORDS[id].words).map((k) => `{${k}}`).join(', ')}.` : 'Nothing can be filled in here.'}`);
     const same = ['subject', 'title', 'body'].every((k) => words[k] === WORDS[id][k]);
-    await keepSetting(`mail:${id}`, { on: WORDS[id].always || form.get('on') === '1', ...(!same && words) }, user);
+    await keepSetting(`mail:${id}`, { on: form.get('on') === '1', ...(!same && words) }, user);
     return onSettings(WORDS[id].part, 'settings', id);
+  },
+  // The On and Off switch in the list. The words stay as they are.
+  async 'settings-switch'({ form, user, id, all }) {
+    const on = form.get('on') === '1';
+    const { subject, title, body } = all[`mail:${id}`] || {};
+    await keepSetting(`mail:${id}`, { on, ...(subject && { subject, title, body }) }, user);
+    return onSettings(WORDS[id].part, on ? 'started' : 'stopped');
   },
   async 'settings-original'({ user, id, all }) {
     if (isOn(all, id)) await forgetSetting(`mail:${id}`);
@@ -416,7 +423,7 @@ const SETTINGS_CHANGES = {
 };
 async function changeSettings(kind, form, ctx) {
   const id = String(form.get('id') || '');
-  const needsId = /-(mail|original|preview)$/.test(kind);
+  const needsId = /-(mail|original|preview|switch)$/.test(kind);
   if ((needsId || id) && !Object.hasOwn(WORDS, id)) return null;
   const part = id ? WORDS[id].part : form.get('of') === 'cold' ? 'cold' : 'dpdp';
   if (kind === 'settings-preview') {

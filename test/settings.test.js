@@ -44,7 +44,7 @@ const mailbox = { kind: 'settings-sender', of: 'dpdp', method: 'smtp', address: 
 test('only owners see and change the settings', async () => {
   assert.equal((await see('?view=settings', member)).status, 403);
   assert.doesNotMatch(await (await see('', member)).text(), /view=settings/);
-  for (const kind of ['settings-mail', 'settings-sender', 'settings-people', 'settings-test', 'settings-preview', 'settings-original']) assert.equal((await send({ ...mailbox, kind, id: 'review' }, member)).status, 403, kind);
+  for (const kind of ['settings-mail', 'settings-sender', 'settings-people', 'settings-test', 'settings-preview', 'settings-original', 'settings-switch']) assert.equal((await send({ ...mailbox, kind, id: 'review' }, member)).status, 403, kind);
   assert.deepEqual(await settings({ fresh: true }), {});
 });
 
@@ -128,7 +128,21 @@ test('an email that is switched off is not sent, also when it already waits', as
   const all = await settings({ fresh: true });
   assert.deepEqual([all['mail:recheck'].on, all['mail:recheck'].subject], [false, undefined], 'the words go back, the switch stays');
   await send({ kind: 'settings-mail', id: 'request', subject: 'x', title: 'x', body: 'x' });
-  assert.equal((await settings({ fresh: true }))['mail:request'].on, true, 'data requests always reach the owner');
+  assert.equal((await settings({ fresh: true }))['mail:request'].on, false, 'every email can be switched off');
+});
+
+test('the switch in the list keeps the words, and the list shows it for every email', async () => {
+  await send({ kind: 'settings-mail', id: 'review', on: '1', subject: 'Hello {name}', title: 'Mine', body: 'Mine' });
+  await send({ kind: 'settings-switch', id: 'review', on: '0' });
+  let saved = (await settings({ fresh: true }))['mail:review'];
+  assert.deepEqual([saved.on, saved.title], [false, 'Mine']);
+  const page = await (await see('?view=settings')).text();
+  assert.equal(page.split('role="switch"').length - 1, 6);
+  assert.match(page, /aria-checked="false" aria-label="We will review your website"/);
+  assert.match(page, /Nobody gets an email about new enquiries/, 'says what stops before it stops');
+  await send({ kind: 'settings-switch', id: 'review', on: '1' });
+  saved = (await settings({ fresh: true }))['mail:review'];
+  assert.deepEqual([saved.on, saved.title], [true, 'Mine']);
 });
 
 test('a test email goes only to the person who asks', async () => {
@@ -181,12 +195,14 @@ test('every email on the Settings page really follows what was saved there', asy
   let guest = 0;
   const actions = {
     alert: [() => visit('lead', { ...person, marketing: false, scanId }), ['a@ikf.test', 'b@ikf.test']],
+    received: [() => visit('lead', { ...person, marketing: false, scanId }), ['tara@shop.test']],
     review: [() => visit('review', { ...person, url: 'https://shop.test' }), ['tara@shop.test']],
     request: [() => visit('data-request', { email: 'tara@shop.test', type: 'erase', message: 'x' }), ['owner@ikf.test']],
     access: [() => signIn(`guest${guest += 1}@else.test`), ['owner@ikf.test']],
     recheck: [async () => {
+      const waiting = await db.mailScheduled();
       await visit('lead', { ...person, scanId });
-      await flush();
+      for (let i = 0; i < 40 && await db.mailScheduled() === waiting && (await settings())['mail:recheck'].on; i += 1) await new Promise((done) => setTimeout(done, 25));
       assert.ok(!box.received.some((m) => m.raw.includes('Subject: Changed recheck')), 'not before the 30 days');
       t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 30 * 86_400_000 + 3_600_000 });
     }, ['tara@shop.test']],
@@ -197,8 +213,7 @@ test('every email on the Settings page really follows what was saved there', asy
     await act();
     assert.deepEqual(await arrived(`Changed ${id}`), to, `${id} arrives with the new words`);
     t.mock.timers.reset();
-    if (id === 'request') continue; // always on
-    await send({ kind: 'settings-mail', id, subject: `Changed ${id}`, title: 'x', body: 'x' });
+    assert.equal((await send({ kind: 'settings-switch', id, on: '0' })).headers.get('location'), '/admin?view=settings&ok=stopped');
     box.received.length = 0;
     await act();
     await new Promise((done) => setTimeout(done, 100));
