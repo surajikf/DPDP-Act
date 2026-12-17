@@ -301,6 +301,7 @@ test('contacts and websites can be added, changed and deleted', async () => {
   assert.match(await ask.text(), /name="sure" value="1"/, 'asks first when JavaScript is off');
   assert.equal((await post({ kind: 'contact-delete', host: 'found.test', id, sure: '1' })).headers.get('location'), '/admin?ok=deleted-contact');
   await post({ kind: 'site-delete', host: 'quiet.test', sure: '1' });
+  await post({ kind: 'archive-delete', host: 'quiet.test', sure: '1' });
   assert.equal((await admin.GET(request('/admin?site=quiet.test'))).status, 404);
 });
 
@@ -343,6 +344,7 @@ test('downloads follow the search and cannot run formulas', async () => {
   assert.match(csv, /"'=HYPERLINK\(""x""\)","'\+91/);
   assert.match(await see('/admin?format=csv'), /"shop\.test"[^\n]*"Filled"[^\n]*"Asha K"/);
   await post({ kind: 'site-delete', host: 'formula.test', sure: '1' });
+  await post({ kind: 'archive-delete', host: 'formula.test', sure: '1' });
 });
 
 test('the one report PDF opens for an enquiry and for a check on its own', async () => {
@@ -418,11 +420,14 @@ test('new people wait until an owner approves them', async () => {
     const hers = await (await open(cookie, path)).text();
     assert.ok(hers.includes('keep.test') && !hers.includes('-delete"'), `team: ${path}`);
   }
-  for (const kind of ['site-delete', 'contact-delete', 'note-delete', 'lead-delete', 'request-delete']) {
+  for (const kind of ['site-delete', 'archive-delete', 'contact-delete', 'note-delete', 'lead-delete', 'request-delete']) {
     assert.equal((await asNeha({ kind, host: 'keep.test', id: String(kept), sure: '1' })).status, 403, kind);
   }
   assert.ok((await db.listContacts()).some((c) => c.id === kept));
+  assert.equal((await post({ kind: 'archive-delete', host: 'keep.test', sure: '1' })).status, 404, 'for good only from the Archive');
   await post({ kind: 'site-delete', host: 'keep.test', sure: '1' });
+  assert.ok((await db.listContacts()).some((c) => c.id === kept), 'the Archive keeps everything');
+  await post({ kind: 'archive-delete', host: 'keep.test', sure: '1' });
   assert.ok(!(await db.listContacts()).some((c) => c.id === kept), 'an owner can');
 
   await post({ kind: 'team-remove', email: neha.email });
@@ -562,6 +567,56 @@ test('an ignored website can be brought back with one tap, our own cannot', asyn
   await post({ kind: 'followup', host: 'back.test', status: 'new', owner: 'Ravi', outcome: 'back' });
   assert.equal((await db.followupOf('back.test')).owner, 'Ravi');
   assert.match(await see('/admin?show=find'), /site=back\.test/);
+});
+
+test('a deleted website waits in the Archive with its history, and comes back by itself', async () => {
+  const { monthlyResults } = await import('../lib/pipeline.js');
+  const month = async () => (await monthlyResults())[0];
+  const before = await month();
+  await db.saveScan(scanOf('arch.test', 40));
+  const { id } = await leadOf('arch.test', 'Veda', { phone: '+91 90000 00088' });
+  await post({ kind: 'call', host: 'arch.test', outcome: 'interested', note: 'Likes the plan' });
+  for (const [mailId, to] of [['to-visitor', 'v@arch.test'], ['to-sales', '']]) {
+    await db.logMail({ id: mailId, leadId: id, to, subject: 'x', html: 'x', sendAt: null });
+    await db.enqueue({ mailId, to }, id, { sendAt: '2999-01-01' });
+  }
+  const { next_call: day } = await db.followupOf('arch.test');
+  const remove = () => post({ kind: 'site-delete', host: 'arch.test', back: 'planned', sure: '1' });
+  assert.match(await see('/admin'), /data-title="Delete arch\.test\?" data-confirm="It moves to the Archive with its full history/, 'says what happens first');
+  assert.match(await (await post({ kind: 'site-delete', host: 'arch.test' })).text(), /name="sure" value="1"/, 'asks first when JavaScript is off');
+  const where = (await remove()).headers.get('location');
+  assert.equal(where, '/admin?show=planned&ok=archived&done=arch.test');
+  assert.match(await see(where), /<b>Deleted\.<\/b> arch\.test[\s\S]*site-restore[\s\S]*>Undo</);
+  for (const path of ['/admin', '/admin?show=planned', '/admin?show=calls']) assert.ok(!(await see(path)).includes('site=arch.test"'), path);
+  assert.match(await see('/admin?show=hidden'), /site=arch\.test[\s\S]*Deleted [\s\S]*Bring back/);
+  assert.match(await see('/admin?site=arch.test'), /in the Archive[\s\S]*Likes the plan[\s\S]*Veda filled in the form/);
+  assert.deepEqual(await month(), before, 'not counted while it is there');
+  const sent = Object.fromEntries((await db.mailsForLead(id)).map((m) => [m.id, m.status]));
+  assert.deepEqual(sent, { 'to-visitor': 'dropped', 'to-sales': 'waiting' });
+
+  // By hand: as it was.
+  await post({ kind: 'site-restore', host: 'arch.test' });
+  const back = await db.followupOf('arch.test');
+  assert.deepEqual([back.status, back.next_call], ['interested', day]);
+  assert.equal((await month()).calls, before.calls + 1);
+
+  // By itself: a new check, a new form, or asking for the complete report.
+  const inList = async () => (await see('/admin')).includes('site=arch.test"');
+  for (const [why, visit] of [
+    ['checked again', () => db.saveScan(scanOf('www.arch.test', 55))], ['filled in the form', () => leadOf('arch.test', 'Veda')], ['complete report', () => db.markWantsFull(id)],
+  ]) {
+    await remove();
+    assert.equal(await inList(), false);
+    await visit();
+    assert.equal(await inList(), true, why);
+    assert.match((await db.notesFor('arch.test'))[0].body, new RegExp(`Back from the Archive: .*${why}`));
+  }
+  assert.ok((await db.notesFor('arch.test')).some((n) => n.body === 'Likes the plan'));
+
+  // Ignored is different: it stays there.
+  await post({ kind: 'followup', host: 'arch.test', status: 'ignore', next_call: '' });
+  await db.saveScan(scanOf('arch.test', 60));
+  assert.equal(await inList(), false);
 });
 
 test('looking for a contact saves nothing, and says so when the website does not open', async () => {

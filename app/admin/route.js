@@ -1,4 +1,4 @@
-import { hit, accessOf, addContact, addNote, decideAccess, deleteContact, deleteLead, deleteNote, deleteNotesFor, deleteRequest, coldState, deleteSite, finishRequest, getLead, getScan, getCold, listRequests, listTeam, mailFailing, mailsForLead, notesFor, purgeOld, removeCold, saveFollowup, siteKey, storageWarning, updateCold, updateContact, updateLead, updateNote } from '../../lib/db.js';
+import { archiveSite, hit, unarchiveSite, accessOf, addContact, addNote, decideAccess, deleteContact, deleteLead, deleteNote, deleteNotesFor, deleteRequest, coldState, deleteSite, finishRequest, getLead, getScan, getCold, listRequests, listTeam, mailFailing, mailsForLead, notesFor, purgeOld, removeCold, saveFollowup, siteKey, storageWarning, updateCold, updateContact, updateLead, updateNote } from '../../lib/db.js';
 import { later, sendAfter } from '../../lib/after.js';
 import { mailOn, sendEmailNow, sendMailNow, tryMailbox } from '../../lib/send.js';
 import { exampleEmail, testEmail, WORDS } from '../../lib/mail.js';
@@ -51,7 +51,7 @@ const WEBSITE_COLUMNS = [
   ['Form', ({ l }) => (l ? 'Filled' : 'Not filled')], ['Form date', ({ l }) => (l ? istStamp(l.created) : '')],
   ['Name', ({ p }) => p?.name], ['Phone', ({ p }) => p?.phone], ['Email', ({ p }) => p?.email], ['Added by', ({ p, l }) => (p && !l ? p.author || 'Team' : '')],
   ['Agreed to updates and offers', ({ l }) => (l ? (l.marketing ? 'Yes' : 'No') : '')],
-  ['Status', ({ s }) => STATUSES[s.status]], ['Next call', ({ s }) => s.nextCall], ['Looked after by', ({ s }) => s.owner], ['What to do', ({ s }) => s.next.why],
+  ['Status', ({ s }) => (s.archived ? 'Deleted' : STATUSES[s.status])], ['Next call', ({ s }) => s.nextCall], ['Looked after by', ({ s }) => s.owner], ['What to do', ({ s }) => s.next.why],
 ];
 
 const LEAD_COLUMNS = [
@@ -239,10 +239,22 @@ const SITE_CHANGES = {
     if (site.leads.length === 1) await deleteNotesFor(site.host);
     return await stillThere(site.host) ? onSite(site.host, 'deleted-lead') : '/admin?ok=deleted-lead';
   },
-  async 'site-delete'({ site }) {
+  // Moves it to the Archive. Nothing is lost, and it comes back by itself when someone checks it again.
+  async 'site-delete'({ form, site, user }) {
+    if (!site.archived) await archiveSite({ host: site.host, status: site.status, nextCall: site.nextCall, owner: site.owner, leadIds: site.leads.map((l) => l.id), by: user });
+    const back = String(form.get('back') || '');
+    return `/admin?${back && back !== 'all' ? `show=${encodeURIComponent(back)}&` : ''}ok=archived&done=${encodeURIComponent(site.host)}`;
+  },
+  async 'site-restore'({ site, user }) {
+    await unarchiveSite(site.host, 'brought back by the team', { by: user, keepDay: true });
+    return onSite(site.host, 'restored');
+  },
+  // For good, and only from the Archive.
+  async 'archive-delete'({ site }) {
+    if (!site.archived) return null;
     for (const l of site.leads) await deleteLead(l.id);
     await deleteSite(site.host, site.scans.map((s) => s.id));
-    return '/admin?ok=deleted-site';
+    return '/admin?show=hidden&ok=deleted-site';
   },
 };
 const stillThere = async (host) => (await loadSites()).some((s) => s.host === host);
@@ -254,6 +266,7 @@ const OTHER_CHANGES = {
     const host = siteKey(clean(form.get('host'), 200));
     if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || /^[\d.]+$/.test(host)) throw new Refused(id, 'Enter a website address, such as clientwebsite.com.');
     await addContact({ host, ...person(form, id), author: user });
+    await unarchiveSite(host, 'a contact was added', { by: user, keepDay: true });
     return onSite(host, 'contact');
   },
   async 'request-done'({ id, user }) { await finishRequest(id, user); return '/admin?view=requests&ok=answered'; },
@@ -487,7 +500,7 @@ async function change(form, { name: user, owner, email: mine }) {
   const task = Object.hasOwn(SITE_CHANGES, kind) ? SITE_CHANGES[kind] : Object.hasOwn(OTHER_CHANGES, kind) ? OTHER_CHANGES[kind] : null;
   if (!task) return html(messagePage('We did not understand that', 'Please go back and try again. Nothing was changed.', ctx), 400);
   if (Object.hasOwn(SITE_CHANGES, kind) && !site) return gone();
-  if (/-(edit|delete|done|open)$/.test(kind) && kind !== 'site-delete' && !(Number.isSafeInteger(id) && id > 0)) return gone();
+  if (/-(edit|delete|done|open)$/.test(kind) && !['site-delete', 'archive-delete'].includes(kind) && !(Number.isSafeInteger(id) && id > 0)) return gone();
   if (kind.endsWith('-delete') && form.get('sure') !== '1') return html(confirmPage(form, site ? `/admin?site=${encodeURIComponent(site.host)}` : '/admin?view=requests', ctx));
   try {
     const next = await task({ form, user, site, id });
