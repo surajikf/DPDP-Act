@@ -22,4 +22,5 @@ export function proxy(request) {
 }
 
 // Pages only: not the admin, the API or files. '/' is listed so it also works under BASE_PATH.
-export const config = { matcher: ['/', '/((?!admin|api/|_next/|.*\\.).*)'] };
+// The presentation has its own rules (next.config.mjs).
+export const config = { matcher: ['/', '/((?!admin|api/|_next/|ai-cold-emails-ppt|.*\\.).*)'] };
