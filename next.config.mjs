@@ -18,12 +18,18 @@ export default {
     '/api/report/**': [...chromiumFiles, ...reportFonts],
   },
   poweredByHeader: false,
+  // A separate IKF presentation, kept as one page in public/. Linked only from the sign-in page.
+  async rewrites() {
+    return [{ source: '/ai-cold-emails-ppt', destination: '/ai-cold-emails-ppt.html' }];
+  },
   async headers() {
     // Keep the admin page and the API out of search results.
     const noindex = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }];
     return [
       { source: '/fonts/:path*', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
       { source: '/admin', headers: noindex },
+      { source: '/ai-cold-emails-ppt', headers: noindex },
+      { source: '/ai-cold-emails-ppt.html', headers: noindex },
       { source: '/api/:path*', headers: noindex },
       {
       source: '/:path*',

@@ -83,6 +83,7 @@ test('there is no password login any more', async () => {
   assert.equal(response.headers.get('set-cookie'), null);
   const html = await (await open()).text();
   assert.ok(html.includes('Sign in with Google') && !html.includes('<input'));
+  assert.match(html, /Privacy Policy<\/a><a href="\/ai-cold-emails-ppt" target="_blank" rel="noopener">AI Cold Email Campaigns PPT<\/a><\/footer>/, 'the presentation is the last link on the sign-in page');
   delete process.env.ADMIN_PASSWORD;
 });
 
