@@ -321,13 +321,13 @@
 const s=[...document.querySelectorAll('.slide')];
 (function(){const r=document.getElementById('ring');if(!r)return;let h='<g class="spinring"><g id="dots">';let seed=7;const rnd=()=>(seed=(seed*9301+49297)%233280)/233280;
 for(let k=0;k<520;k++){const a=rnd()*Math.PI*2,d=120+ (rnd()-.5)*70*(0.4+rnd()),x=Math.cos(a)*d,y=Math.sin(a)*d,rad=.8+rnd()*3.2,c=rnd()<.62?'#1D6BFF':(rnd()<.6?'#F2B632':'#D9E6FF');h+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rad.toFixed(1)}" fill="${c}" opacity="${(.45+rnd()*.55).toFixed(2)}"/>`}
-r.innerHTML=h+'</g><g id="links" stroke="#F2B632" stroke-linecap="round"></g></g>'})();
-// The cover follows the mouse: the ring tilts towards it, dots move apart around it (big ones more,
-// for depth), gold lines join it to the nearest dots, and a soft light follows it across the slide.
+r.innerHTML=h+'</g></g>'})();
+// The cover follows the mouse: the ring tilts towards it, dots scatter away from it and spring back
+// (a fast mouse leaves a wider wake; pushed dots swell a little), and a soft light follows it.
 // Computers and tablets only: a tablet (shorter screen side 700px or more) can also use a finger; phones never.
 (function(){const hero=document.querySelector('.slide.hero'),ring=document.getElementById('ring');if(!hero||!ring||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-const group=ring.querySelector('#dots'),links=ring.querySelector('#links'),glow=hero.querySelector('.glow'),els=[...group.querySelectorAll('circle')];
-const dots=els.map(c=>({x:+c.getAttribute('cx'),y:+c.getAttribute('cy'),r:+c.getAttribute('r'),ox:0,oy:0}));
+const group=ring.querySelector('#dots'),glow=hero.querySelector('.glow'),els=[...group.querySelectorAll('circle')];
+const dots=els.map(c=>({x:+c.getAttribute('cx'),y:+c.getAttribute('cy'),r:+c.getAttribute('r'),ox:0,oy:0,vx:0,vy:0,g:0,sx:0,sy:0,sr:(+c.getAttribute('r')).toFixed(2)}));let last=0,prev=null;
 let mx=null,my=null,tx=0,ty=0,ax=0,ay=0,running=false;const tablet=Math.min(screen.width,screen.height)>=700;
 const allowed=e=>e.pointerType==='mouse'||(tablet&&(e.pointerType==='touch'||e.pointerType==='pen'));
 if(tablet)hero.style.touchAction='none';
@@ -335,18 +335,24 @@ function start(){if(!running){running=true;requestAnimationFrame(frame)}}
 hero.addEventListener('pointermove',e=>{if(!allowed(e))return;mx=e.clientX;my=e.clientY;const b=ring.getBoundingClientRect(),h=hero.getBoundingClientRect();
  tx=Math.max(-1,Math.min(1,(mx-(b.left+b.width/2))/(b.width/2)));ty=Math.max(-1,Math.min(1,(my-(b.top+b.height/2))/(b.height/2)));
  if(glow){glow.style.left=(mx-h.left)/h.width*100+'%';glow.style.top=(my-h.top)/h.height*100+'%'}hero.classList.add('hover');start()});
-const leave=e=>{if(e.pointerType!=='mouse'&&e.type==='pointerleave')return;mx=null;tx=ty=0;hero.classList.remove('hover');start()};
+const leave=e=>{if(!allowed(e)||(e.pointerType!=='mouse'&&e.type==='pointerleave'))return;mx=null;tx=ty=0;hero.classList.remove('hover');start()};
 hero.addEventListener('pointerleave',leave);hero.addEventListener('pointerup',e=>{if(e.pointerType!=='mouse')leave(e)});hero.addEventListener('pointercancel',leave);
-function frame(){ax+=(tx-ax)*.07;ay+=(ty-ay)*.07;
- ring.style.transform='translateY(-50%) perspective(1100px) rotateY('+(ax*16).toFixed(2)+'deg) rotateX('+(-ay*16).toFixed(2)+'deg) translate('+(ax*14).toFixed(1)+'px,'+(ay*14).toFixed(1)+'px)';
- const m=group.getScreenCTM();if(!m){running=false;return}const inv=m.inverse();let p=null;if(mx!==null)p=new DOMPoint(mx,my).matrixTransform(inv);
- const px=inv.a*ax+inv.c*ay,py=inv.b*ax+inv.d*ay,n=Math.hypot(px,py)||1;let still=Math.abs(tx-ax)<.002&&Math.abs(ty-ay)<.002;const near=[];
- dots.forEach((d,k)=>{let gx=px/n*Math.hypot(ax,ay)*d.r*5,gy=py/n*Math.hypot(ax,ay)*d.r*5;
-  if(p){const dx=d.x-p.x,dy=d.y-p.y,dist=Math.hypot(dx,dy);if(dist<75){const f=(1-dist/75)*30;gx+=dx/(dist||1)*f;gy+=dy/(dist||1)*f}if(dist<95)near.push([dist,d])}
-  d.ox+=(gx-d.ox)*.14;d.oy+=(gy-d.oy)*.14;if(Math.abs(gx-d.ox)>.05||Math.abs(gy-d.oy)>.05)still=false;
-  els[k].setAttribute('transform','translate('+d.ox.toFixed(1)+' '+d.oy.toFixed(1)+')')});
- links.innerHTML=p?near.sort((a,b)=>a[0]-b[0]).slice(0,12).map(([dist,d])=>'<line x1="'+p.x.toFixed(1)+'" y1="'+p.y.toFixed(1)+'" x2="'+(d.x+d.ox).toFixed(1)+'" y2="'+(d.y+d.oy).toFixed(1)+'" stroke-width=".7" opacity="'+(.75*(1-dist/95)).toFixed(2)+'"/>').join('')+'<circle cx="'+p.x.toFixed(1)+'" cy="'+p.y.toFixed(1)+'" r="2.6" fill="#F2B632"/>':'';
- if(mx!==null||!still)requestAnimationFrame(frame);else running=false}
+function frame(now){const st=Math.min(2.5,(now-(last||now-16.7))/16.7)||1;last=now;ax+=(tx-ax)*.07*st;ay+=(ty-ay)*.07*st;
+ ring.style.transform='translateY(-50%) perspective(1100px) rotateY('+(ax*12).toFixed(2)+'deg) rotateX('+(-ay*12).toFixed(2)+'deg) translate('+(ax*12).toFixed(1)+'px,'+(ay*12).toFixed(1)+'px)';
+ const m=group.getScreenCTM();if(!m){running=false;return}const inv=m.inverse();let p=null,vx=0,vy=0;
+ if(mx!==null){p=new DOMPoint(mx,my).matrixTransform(inv);if(prev){vx=(p.x-prev.x)/st;vy=(p.y-prev.y)/st;const sp=Math.hypot(vx,vy);if(sp>30){vx*=30/sp;vy*=30/sp}}}prev=p;
+ const px=inv.a*ax+inv.c*ay,py=inv.b*ax+inv.d*ay,n=Math.hypot(px,py)||1,tilt=Math.hypot(ax,ay);
+ const R=125,R2=R*R,spring=1-Math.pow(1-.13,st),keep=Math.pow(.8,st);let still=Math.abs(tx-ax)<.002&&Math.abs(ty-ay)<.002;
+ dots.forEach((d,k)=>{let gx=px/n*tilt*d.r*4,gy=py/n*tilt*d.r*4,grow=0;
+  if(p){const dx=d.x+d.ox-p.x,dy=d.y+d.oy-p.y,q=dx*dx+dy*dy;if(q<R2){const dist=Math.sqrt(q)||1,w=1-dist/R,f=w*w;
+   gx+=dx/dist*f*70+vx*w*1.6;gy+=dy/dist*f*70+vy*w*1.6;grow=f}}
+  // A spring pulls each dot to where it should be, so it flies out crisply and settles back with a soft bounce.
+  d.vx=(d.vx+(gx-d.ox)*spring)*keep;d.vy=(d.vy+(gy-d.oy)*spring)*keep;d.ox+=d.vx*st;d.oy+=d.vy*st;
+  d.g+=(grow-d.g)*.2*st;
+  if(Math.abs(d.vx)>.02||Math.abs(d.vy)>.02||Math.abs(gx-d.ox)>.05||Math.abs(gy-d.oy)>.05||d.g>.005)still=false;
+  if(Math.abs(d.ox-d.sx)>.05||Math.abs(d.oy-d.sy)>.05){d.sx=d.ox;d.sy=d.oy;els[k].setAttribute('transform','translate('+d.ox.toFixed(2)+' '+d.oy.toFixed(2)+')')}
+  const r=(d.r*(1+d.g*.8)).toFixed(2);if(r!==d.sr){d.sr=r;els[k].setAttribute('r',r)}});
+ if(mx!==null||!still)requestAnimationFrame(frame);else{running=false;last=0;prev=null}}
 })();
 let i=0;
 const T=[
