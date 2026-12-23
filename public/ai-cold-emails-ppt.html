@@ -15,6 +15,9 @@
   .slide.active{display:flex}
   .slide::before{content:"";position:absolute;right:-8%;top:-18%;width:32%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,rgba(1,74,170,.08),transparent 70%)}
   .logo{position:absolute;top:4.5%;right:6%;height:7%;z-index:2}
+.stat{position:absolute;top:13.5%;right:6%;z-index:2;display:flex;align-items:center;gap:.7em;background:#fff;border:1px solid #EEF0F4;border-radius:14px;padding:.55em 1em;box-shadow:0 8px 24px rgba(10,20,60,.08)}
+.stat .n{font-family:"Space Grotesk",sans-serif;font-weight:700;font-size:clamp(18px,2.4vw,34px);line-height:1;color:var(--gold);white-space:nowrap;font-variant-numeric:tabular-nums}
+.stat .l{font-size:clamp(8px,.8vw,11.5px);line-height:1.35;color:#4B5563;font-weight:600}
   .eyebrow{font-size:clamp(9px,1vw,13px);letter-spacing:.16em;text-transform:uppercase;color:var(--gold);font-weight:700;margin-bottom:1%}
   h1,h2,h3,.big,.stat{font-family:"Space Grotesk",sans-serif!important}
   h1{font-size:clamp(22px,3.5vw,50px);line-height:1.12;font-weight:800;color:#fff}
@@ -186,6 +189,7 @@
       <div class="card"><div class="ico y"><svg><use href="#i-pen"/></svg></div><div><h3>Sound like a human</h3><p>Every mail written for one person and their company.</p></div></div>
     </div>
   </div>
+  <div class="stat"><span class="n"><b data-to="100">100</b>%</span><span class="l">of email IDs checked<br>before a mail goes out</span></div>
   <div class="foot"><span><b>IKF</b> · AI-Powered Cold Email Campaigns</span><span>03</span></div>
 </section>
 
@@ -206,6 +210,7 @@
     <rect x="250" y="310" width="500" height="52" rx="10" fill="#EAF2FF"/>
     <text x="500" y="343" text-anchor="middle" font-size="17" font-weight="600" fill="#155DFC">You only do Step 1 with us. AI handles Steps 2 to 5.</text>
   </svg>
+  <div class="stat"><span class="n"><b data-to="4">4</b>/5</span><span class="l">steps handled<br>by AI, not your team</span></div>
   <div class="foot"><span><b>IKF</b> · AI-Powered Cold Email Campaigns</span><span>04</span></div>
 </section>
 
@@ -233,6 +238,7 @@
       <g transform="translate(50,94)"><rect width="250" height="62" rx="14" fill="#fff" stroke="#CDCDD1"/><rect x="10" y="11" width="40" height="40" rx="10" fill="#FFF6DD"/><use href="#i-eye" x="18" y="19" width="24" height="24" stroke="#B8860B" fill="none" stroke-width="1.8"/><text x="62" y="28" font-size="15" font-weight="700" fill="#0A0A0A">Monitoring Agent</text><text x="62" y="48" font-size="12" fill="#4A5565">Fixes problems on its own</text></g>
     </g>
   </svg>
+  <div class="stat"><span class="n"><b data-to="6">6</b></span><span class="l">AI agents,<br>working 24x7</span></div>
   <div class="foot"><span><b>IKF</b> · AI-Powered Cold Email Campaigns</span><span>05</span></div>
 </section>
 
@@ -274,6 +280,7 @@
       </div>
     </div>
   </div>
+  <div class="stat"><span class="n"><b data-to="4">4</b></span><span class="l">details in every mail:<br>role, industry, news, offer</span></div>
   <div class="foot"><span><b>IKF</b> · Fewer bounces, safer domain, more replies · Sample mail</span><span>06</span></div>
 </section>
 
@@ -299,6 +306,7 @@
     <div class="card" style="flex-direction:row;gap:4%;align-items:center"><div class="ico y"><svg><use href="#i-chart"/></svg></div><p><b style="color:var(--navy)">Live dashboard</b> and interested replies to your team</p></div>
   </div>
   <div class="btn-row" style="margin-top:2.5%"><span class="btn blue">Book a 30-minute discovery call</span><span class="btn navy">Call: +91 95039 39911</span><span class="btn navy">enquiry@ikf.co.in</span></div>
+  <div class="stat"><span class="n">Week&nbsp;<b data-to="4">4</b></span><span class="l">you scale up<br>and book meetings</span></div>
   <div class="foot"><span><b>IKF</b> · www.ikf.co.in · +91 95039 39911 · enquiry@ikf.co.in</span><span>07</span></div>
 </section>
 
@@ -327,10 +335,12 @@ function prep(sl){
  sl.querySelectorAll('circle[stroke-dasharray$=" 440"]').forEach((c,j)=>{c.classList.add('f');c.style.setProperty('--d',(.4+j*.25)+'s')});
 }
 s.forEach(prep);
-function replay(){const el=s[i];el.classList.remove('active');void el.offsetWidth;el.classList.add('active')}
+// The figure on a slide counts up from 0 each time the slide opens.
+function count(sl){const still=matchMedia('(prefers-reduced-motion: reduce)').matches;sl.querySelectorAll('.stat b[data-to]').forEach(b=>{const to=+b.dataset.to;if(still){b.textContent=to;return}const t0=performance.now()+350;b.textContent=0;const f=t=>{const p=Math.max(0,Math.min(1,(t-t0)/1400));b.textContent=Math.round(to*(1-Math.pow(1-p,3)));if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)})}
+function replay(){const el=s[i];el.classList.remove('active');void el.offsetWidth;el.classList.add('active');count(el)}
 
 const back=document.querySelector('.step.back'),next=document.querySelector('.step.next');
-function go(n){s[i].classList.remove('active');i=Math.max(0,Math.min(s.length-1,n));s[i].classList.add('active');document.getElementById('c').textContent=i+1;back.disabled=i===0;next.disabled=i===s.length-1}
+function go(n){s[i].classList.remove('active');i=Math.max(0,Math.min(s.length-1,n));s[i].classList.add('active');count(s[i]);document.getElementById('c').textContent=i+1;back.disabled=i===0;next.disabled=i===s.length-1}
 go(0);
 addEventListener('keydown',e=>{if(['ArrowRight','PageDown',' '].includes(e.key))go(i+1);if(['ArrowLeft','PageUp'].includes(e.key))go(i-1);if(e.key==='r')replay()});
 back.addEventListener('click',e=>{e.stopPropagation();go(i-1)});next.addEventListener('click',e=>{e.stopPropagation();go(i+1)});
