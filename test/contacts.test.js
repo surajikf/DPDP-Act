@@ -1,7 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { companyPhone, contactsFrom, findContacts, mainSite, sharedEmail } from '../lib/contacts.js';
-import { messagesFor, openingLine } from '../lib/messages.js';
+import { openingLine, whatsappText } from '../lib/messages.js';
 import { closeBrowser } from '../lib/browser.js';
 import { startFixture } from './fixture.js';
 
@@ -57,5 +57,5 @@ test('nobody is greeted as “Front desk”', () => {
   const site = { host: 'shop.test', score: 40, status: 'new' };
   const person = { name: 'Front desk', phone: '+91 98765 01234' };
   assert.match(openingLine({ site, person, user: 'Priya' }), /^Hello, this is Priya.*Who looks after your website/);
-  assert.ok(messagesFor({ site, person, user: 'Priya' }).every((m) => m.text.startsWith('Hello, this is Priya')));
+  assert.match(whatsappText({ person, host: site.host, user: 'Priya' }), /^Hello, this is Priya/);
 });

@@ -39,7 +39,7 @@ export default function Privacy() {
       <ul>
         <li><b>Vercel</b> runs this website.</li>
         <li><b>Supabase</b> stores our database, in Mumbai, India.</li>
-        <li><b>Google</b> sends and stores our emails.</li>
+        <li><b>Google</b> sends and stores our emails. After you fill in the form, it also tests the speed of the website. For that we give Google only the website address.</li>
         <li><b>WhatsApp</b>, if our team messages you there.</li>
       </ul>
       <p>Some of them may handle data outside India, as the DPDP Act allows. We may also share data if the law requires it.</p>

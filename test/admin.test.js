@@ -348,12 +348,12 @@ test('downloads follow the search and cannot run formulas', async () => {
   await post({ kind: 'archive-delete', host: 'formula.test', sure: '1' });
 });
 
-test('the one report PDF opens for an enquiry and for a check on its own', async () => {
+test('the report PDFs open for an enquiry and for a check on its own', async () => {
   const { closeBrowser } = await import('../lib/browser.js');
   const get = (key, query, auth) => report.GET(request(`/api/report/${key}${query}`, { auth }), { params: Promise.resolve({ token: key }) });
   try {
-    // Links saved from the time of the three reports open the one report too.
-    for (const [key, query, name] of [[token, '', 'dpdp-report-shop.test.pdf'], [scanId, '', 'dpdp-report-www.shop.test.pdf'], [scanId, '?type=sales', 'dpdp-report-www.shop.test.pdf']]) {
+    // Links saved from the time of the three reports open the detailed one.
+    for (const [key, query, name] of [[token, '', 'dpdp-report-shop.test.pdf'], [scanId, '', 'dpdp-report-www.shop.test.pdf'], [scanId, '?type=sales', 'dpdp-report-www.shop.test.pdf'], [scanId, '?type=summary', 'dpdp-summary-www.shop.test.pdf']]) {
       const response = await get(key, query);
       assert.equal(response.status, 200);
       assert.ok(response.headers.get('content-disposition').includes(name));
@@ -362,7 +362,8 @@ test('the one report PDF opens for an enquiry and for a check on its own', async
     }
     assert.equal((await get('missing', '')).status, 404);
     const html = await see('/admin?site=shop.test');
-    assert.equal(html.match(/href="\/api\/report\//g).length, 1, 'one report button');
+    assert.match(html, /\?type=summary">Summary PDF/);
+    assert.match(html, /">Detailed PDF/);
     assert.doesNotMatch(html, /Sales PDF|Technical PDF|Client PDF/);
     const signedOut = await get(scanId, '?type=sales', false);
     assert.equal(signedOut.status, 303, 'no sign-in, no report');
@@ -463,19 +464,8 @@ test('the owner gets one email when someone new asks for access', async () => {
   }
 });
 
-test('ready-made messages fit the person and the status', async () => {
-  const { emailLink, messagesFor, whatsappLink } = await import('../lib/messages.js');
-  const site = { host: 'shop.test', score: 31, status: 'new' };
-  const gap = { id: 'policy-linked', status: 'fail', title: 'x' };
-  const asked = messagesFor({ site, person: { name: 'Asha', token: 't' }, gap, user: 'Suraj' });
-  assert.match(asked[0].text, /^Hello Asha, this is Suraj from IKF\.\n\nThank you for checking shop\.test.*scored 31 out of 100/);
-  assert.match(asked[0].text, /The main thing to fix: No privacy policy link on the home page\./);
-  const found = messagesFor({ site, person: { name: 'Ravi' }, user: 'Suraj' });
-  assert.match(found[0].text, /We checked shop\.test/, 'a contact we found never asked us');
-  assert.doesNotMatch(found[0].text, /Thank you|undefined|null/);
-  assert.match(messagesFor({ site: { ...site, score: null }, person: { name: 'M', token: 't', kind: 'review' }, user: 'S' })[0].text, /could not open it/);
-  assert.equal(messagesFor({ site: { ...site, status: 'called' }, person: { name: 'A' }, user: 'S' })[0].id, 'missed');
-  assert.equal(messagesFor({ site: { ...site, status: 'interested' }, person: { name: 'A' }, user: 'S' })[0].id, 'follow');
+test('the WhatsApp and email links carry the text and nothing more', async () => {
+  const { emailLink, whatsappLink } = await import('../lib/messages.js');
   assert.match(whatsappLink('98765 43210', 'Hi & bye'), /^https:\/\/wa\.me\/919876543210\?text=Hi%20%26%20bye$/);
   assert.equal(whatsappLink('12345', 'x'), '');
   assert.ok(emailLink('a@b.test?bcc=x@y.test', { subject: 's', text: 't' }).startsWith('mailto:a@b.test%3Fbcc%3Dx%40y.test?subject=s'));
@@ -534,6 +524,23 @@ test('a result button says what will happen before it saves', async () => {
   assert.match(button, /data-ask-day="2027-01-20"/);
   assert.doesNotMatch(button, /data-ask-date/);
   assert.match(askButton('meeting', 'Meeting', { title: 'x', will: ['<b>'], needsDate: true }), /&lt;b&gt;[\s\S]*data-ask-date/);
+});
+
+test('a person\'s page opens on Summary, and Detailed holds the report, the scores and the history', async () => {
+  await db.saveScan(scanOf('views.test', 40));
+  assert.doesNotMatch(await see('/admin?site=views.test'), /class="switch-view"/, 'no toggle before there is a person');
+  await post({ kind: 'contact-add', host: 'views.test', form: 'contact-new', name: 'Uma <b>', phone: '98765 43210', email: 'uma@views.test' });
+  const shown = (page) => [...page.matchAll(/data-view="(\w+)"( hidden)?/g)].map(([, id, hidden]) => `${id}${hidden ? ' off' : ''}`).join();
+  const first = await see('/admin?site=views.test');
+  assert.equal(shown(first), 'summary,summary,summary,details off,details off');
+  assert.match(first, /id="detailed"[\s\S]*">Detailed PDF[\s\S]*<dt>DPDP score<\/dt><dd><b>40<\/b>[\s\S]*<dt>Speed[\s\S]*<dt>Built with[\s\S]*id="say"[\s\S]*id="history"/);
+  assert.ok(!first.includes('Uma <b>'));
+  assert.equal(shown(await see('/admin?site=views.test&tab=details')), 'summary off,summary off,summary off,details,details');
+  assert.match(first, /class="switch-view"[\s\S]*>Detailed<\/a><\/nav>[\s\S]*id="summary"[\s\S]*id="whatsapp"[\s\S]*id="detailed"/);
+  await post({ kind: 'call', host: 'views.test', outcome: 'won' });
+  const closed = await see('/admin?site=views.test');
+  assert.doesNotMatch(closed, /class="switch-view"/);
+  assert.equal(shown(closed), 'details,details', 'a finished website shows its details');
 });
 
 test('a website page names the next step, and what follows', async () => {

@@ -3,6 +3,7 @@ import { getScan, saveLead, warmUp } from '../../../lib/db.js';
 import { fixCount } from '../../../lib/checks.js';
 import { publicMessage, serverError } from '../../../lib/errors.js';
 import { afterReport } from '../../../lib/followup.js';
+import { runSpeed } from '../../../lib/speed.js';
 import { checkCode, sendCode, verifyOn } from '../../../lib/verify.js';
 import { BRAND } from '../../../lib/brand.js';
 import { consentRecord } from '../../../lib/consent.js';
@@ -10,6 +11,8 @@ import { allow, clientIp, clean, fail, isEmail, readJson } from '../../../lib/ht
 import { PHONE_HELP, validPhone } from '../../../lib/phone.js';
 
 export const runtime = 'nodejs';
+// The visitor gets an answer at once. The speed test runs after that and can take a minute and a half.
+export const maxDuration = 120;
 
 // Called when the visitor opens the form: starts this function and its database connection
 // while they type, so pressing the button does not wait for a cold start.
@@ -57,6 +60,8 @@ export async function POST(request) {
     const lead = { id, scanId, created, name, email, phone, marketing, url: result.finalUrl, score: result.score, result };
     // The visitor sees the confirmation as soon as the lead is saved; the sales alert follows.
     later(() => afterReport(lead));
+    // On its own, so that the emails do not wait for Google.
+    later(() => runSpeed(result.finalUrl));
     return Response.json({ token, total: fixCount(result.findings) });
   } catch (error) {
     return serverError(error, 'We could not save your details just now. Please try again in a minute.');

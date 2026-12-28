@@ -32,9 +32,14 @@ const hubspotForm = `<!doctype html><body><form><input name="email" placeholder=
 <button>Submit</button></form></body>`;
 const PAGES = { '/popup': enquiry, '/menu': menu, '/form-frame': formFrame, '/hubspot-form': hubspotForm, '/': home, '/privacy-policy': privacy, '/contact': '<h1>Contact</h1><p>Office: 020-2567 4321 or <a href="tel:+919876501234">call us</a></p><a href="mailto:info@sample.test">Email</a> <a href="mailto:meera.iyer@sample.test">Meera</a> GST 27ABCDE1234F1Z5', '/shadow': shadow, '/framed': framed, '/banner-frame': bannerFrame };
 
+// A page that checks for robots. One lets the browser through by itself, as Imperva does. The other never does.
+const robot = (then = '') => `<!doctype html><head><meta name="robots" content="noindex"><script src="/_Incapsula_Resource?a=1"></script>${then}</head><body></body>`;
+PAGES['/robot-stays'] = robot();
+const passes = robot('<script>setTimeout(() => { document.cookie = "passed=1; path=/"; location.reload(); }, 6000);</script>');
+
 export function startFixture(port = 4010) {
   const server = http.createServer((req, res) => {
-    const body = PAGES[req.url] ?? null;
+    const body = req.url === '/robot-passes' ? (/passed=1/.test(req.headers.cookie || '') ? home : passes) : PAGES[req.url] ?? null;
     res.writeHead(body ? 200 : 404, { 'Content-Type': 'text/html', ...(req.url === '/' && { 'Set-Cookie': '_ga=sample; Path=/' }) });
     res.end(body || 'Not found');
   });

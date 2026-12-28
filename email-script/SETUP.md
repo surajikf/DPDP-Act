@@ -2,12 +2,12 @@
 
 The app sends its emails through a small Google Apps Script, from the Google account that owns it:
 
-- **To the visitor**: no score or report by email. A confirmation when they ask for a manual review, and, if they agreed to updates, an invitation to check again after 30 days.
+- **To the visitor**: a confirmation of their enquiry. A confirmation when they ask for a manual review, and, if they agreed to updates, an invitation to check again after 30 days. The summary report goes out as a PDF only when someone on the team presses **Send** in `/admin`.
 - **To your sales team**: an alert for every enquiry, marked *Hot lead* when someone has a low score and leaves a phone number, presses "I need this soon", or asks for a manual review because the check failed.
 
 Every check, enquiry and data request is kept in `/admin`. Nothing is copied to a Google Sheet any more.
 
-**Already set up with the old Google Sheet script?** It keeps sending emails, so you do not have to do anything. To tidy up, paste the new script over the old one and deploy a new version (last section).
+**Already set up with an older script?** It keeps sending the other emails, but it cannot attach the summary report. The admin says so and sends nothing until the script is version 4. To update it, paste the new script over the old one and deploy a new version (last section).
 
 ## 1. Paste the script
 

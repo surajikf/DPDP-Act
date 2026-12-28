@@ -764,6 +764,7 @@ function blockedText(seen, host) {
       if (status >= 500) return ['alert', `${host} is having a problem right now`, 'The website itself returned an error, so we could not read it. Try again later, or let our team check it by hand.'];
       return ['shield', `${host} blocked our automatic check`, 'Many websites, especially large ones, use a security shield that stops automatic tools like ours. Your visitors can still open it, and our team can check it by hand instead.'];
     case 'timeout': return ['clock', `${host} took too long to open`, 'We waited twice, but it did not load. It may be slow, down for a moment, or blocking automatic tools.'];
+    case 'robot': return ['shield', `${host} checks for robots first`, 'It asks visitors to prove they are not a robot. Our checker does not answer such questions, so it could not see the real page.'];
     case 'empty': return ['alert', `${host} opened, but the page was blank`, 'It may still be loading, or need a login before anything shows.'];
     case 'dns': return ['alert', `We could not find ${host} on the internet`, 'The website address is not answering right now, so nobody can open it at the moment. Check the address, or try again in a few minutes.'];
     case 'notfound': return ['search', `There is no website at ${host}`, 'Check the spelling. The domain may also have expired.'];

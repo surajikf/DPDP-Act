@@ -9,6 +9,7 @@ test('the email script sends once, alerts the owner by default and refuses bad i
   const cache = new Map();
   const context = {
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k === 'SHEET_SECRET' ? 'test-secret' : null) }) },
+    Utilities: { base64Decode: (t) => Buffer.from(t, 'base64'), newBlob: (bytes, type, name) => ({ bytes, type, name }) },
     MailApp: { getRemainingDailyQuota: () => 100, sendEmail: (to, subject, text, options) => mails.push({ to, subject, text, options }) },
     CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) || null, put: (k, v) => cache.set(k, v) }) },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'owner@ikf.test' }) },
@@ -25,5 +26,9 @@ test('the email script sends once, alerts the owner by default and refuses bad i
   assert.equal(post({ type: 'lead', row: {} }).error, 'Unknown type', 'nothing is written to a sheet');
   assert.deepEqual(mails.map((m) => m.to), ['asha@example.in', 'owner@ikf.test']);
   assert.equal(mails[0].options.replyTo, 'sales@ikf.test');
-  assert.equal(post({ type: 'ping' }).version, 3);
+  assert.equal(post({ type: 'ping' }).version, 4);
+  assert.equal(mails[0].options.attachments, undefined);
+  post({ mailId: 'm4', to: 'asha@example.in', subject: 'Report', text: 'x', name: 'IKF', attachment: { name: 'r.pdf', type: 'application/pdf', data: Buffer.from('%PDF-1').toString('base64') } });
+  const { attachments: [file], name } = mails.at(-1).options;
+  assert.deepEqual([String(file.bytes), file.type, file.name, name], ['%PDF-1', 'application/pdf', 'r.pdf', 'IKF']);
 });

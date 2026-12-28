@@ -2,7 +2,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { isPublicIp, normaliseUrl, resolvePublic, startProxy } from '../lib/netguard.js';
-import { scan } from '../lib/scanner.js';
+import { isRobotCheck, scan } from '../lib/scanner.js';
 import { closeBrowser } from '../lib/browser.js';
 import { startFixture } from './fixture.js';
 
@@ -92,4 +92,23 @@ test('pop-ups, hidden menus and framed forms are not cookie banners', async () =
     server.close();
     delete process.env.ALLOW_PRIVATE_HOSTS;
   }
+});
+
+test('a robot check is waited for, and never scored as the website', async () => {
+  process.env.ALLOW_PRIVATE_HOSTS = '127.0.0.1:4010';
+  const server = await startFixture();
+  try {
+    const [passed] = await Promise.all([
+      scan('http://127.0.0.1:4010/robot-passes'),
+      assert.rejects(scan('http://127.0.0.1:4010/robot-stays'), (error) => error.visitor && error.review && error.kind === 'robot'),
+    ]);
+    assert.equal(passed.findings.find((f) => f.id === 'policy-linked').status, 'pass', 'the real page is read');
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    delete process.env.ALLOW_PRIVATE_HOSTS;
+  }
+  const page = { url: 'https://shop.example/', title: 'Shop', text: 'x'.repeat(2000), links: Array(20), frames: ['https://shop.example/_Incapsula_Resource?x=1'] };
+  assert.equal(isRobotCheck(page), false, 'a normal page with the same script');
+  assert.equal(isRobotCheck({ ...page, text: 'Contact us', links: [], frames: ['https://www.google.com/recaptcha/api.js'] }), false, 'a small page with a form');
 });

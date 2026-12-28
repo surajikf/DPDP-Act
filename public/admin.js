@@ -98,7 +98,8 @@
     if (button?.dataset.ask && sure !== button && !form.dataset.sent) {
       event.preventDefault();
       const { ask: lines, askTitle: title, askYes: yes, askDay: usual, askDate: must, askNote } = button.dataset;
-      ask({ title, lines: lines.split('\n'), yes: yes || 'Yes, save', no: 'Cancel', day: form.elements.next_call?.value || usual, must: must !== undefined, note: askNote === undefined ? null : form }, () => {
+      // {to} is the address as it is typed now.
+      ask({ title, lines: lines.replace('{to}', form.elements.to?.value.trim() || '').split('\n'), yes: yes || 'Yes, save', no: 'Cancel', day: form.elements.next_call?.value || usual, must: must !== undefined, note: askNote === undefined ? null : form }, () => {
         if (lines.includes('{day}')) put(form, 'next_call', box.querySelector('#ask-day').value);
         sure = button;
         form.requestSubmit(button);
@@ -202,6 +203,13 @@
       setTimeout(() => { button.textContent = 'Copy'; }, 2000);
     });
   });
+
+  // The email app opens with the address and the words as they are now, not as the page first showed them.
+  document.querySelectorAll('[data-mailto]').forEach((link) => link.addEventListener('click', () => {
+    const { to, subject, body } = link.closest('form').elements;
+    const part = encodeURIComponent;
+    link.href = `mailto:${part(to.value.trim()).replace('%40', '@')}?subject=${part(subject.value)}&body=${part(body.value.replace(/\r?\n/g, '\r\n'))}`;
+  }));
 
   // Settings: a word such as {name} goes in where the cursor is, and the example follows the typing.
   const letter = document.querySelector('form[data-preview]');
@@ -349,6 +357,26 @@
     });
     list.addEventListener('input', tidy);
     tidy();
+  });
+
+  // Summary and Detailed on a person's page. Both are already here, so nothing typed is lost. Without
+  // JavaScript the same links load the page again.
+  const showView = (id) => {
+    document.querySelectorAll('[data-view]').forEach((box) => { box.hidden = box.dataset.view !== id; });
+    document.querySelectorAll('.switch-view a').forEach((a) => { if (a.dataset.tab === id) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+    const url = new URL(location.href);
+    if (id === 'details') url.searchParams.set('tab', id); else url.searchParams.delete('tab');
+    url.searchParams.delete('ok');
+    url.hash = '';
+    history.replaceState(null, '', url);
+  };
+  document.addEventListener('click', (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.button) return;
+    const link = event.target.closest('a[data-tab], a[href="#summary"]');
+    if (!link || !document.querySelector('.switch-view')) return;
+    event.preventDefault();
+    showView(link.dataset.tab || 'summary');
+    if (link.hash) document.querySelector(link.hash)?.scrollIntoView({ block: 'start' });
   });
 
   // Open the section a link points to, such as #contact-3.

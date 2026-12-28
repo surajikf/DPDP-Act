@@ -1,13 +1,13 @@
 /**
  * IKF DPDP Compliance Checker: sends the app's emails from the Google account that owns this
- * script (enquiry alerts for the sales team, review
- * confirmations and 30-day recheck invitations).
+ * script (enquiry alerts for the sales team, review confirmations, 30-day recheck invitations
+ * and the summary report, which has a PDF attached).
  *
  * Alerts go to the Script Property SALES_ALERT_EMAIL (comma-separated) if set, otherwise to
  * the owner. Setup (once): see SETUP.md in the app's email-script folder.
  */
 
-const VERSION = 3;
+const VERSION = 4;
 
 function doPost(e) {
   let body;
@@ -39,7 +39,8 @@ function sendMail(body) {
   if (!addresses.every(function (a) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a); })) return { ok: false, error: 'Bad recipient' };
   if (!body.subject || !(body.html || body.text)) return { ok: false, error: 'Empty email' };
   if (MailApp.getRemainingDailyQuota() < 1) return { ok: false, error: 'Daily email limit reached' };
-  const options = { name: 'IKF DPDP Compliance Checker', htmlBody: body.html || undefined };
+  const options = { name: body.name ? String(body.name).slice(0, 60) : 'IKF DPDP Compliance Checker', htmlBody: body.html || undefined };
+  if (body.attachment) options.attachments = [Utilities.newBlob(Utilities.base64Decode(body.attachment.data), body.attachment.type, body.attachment.name)];
   if (body.replyTo) options.replyTo = body.replyTo;
   MailApp.sendEmail(to, String(body.subject).slice(0, 250), body.text || '', options);
   if (body.mailId) cache.put('mail:' + body.mailId, '1', 21600);

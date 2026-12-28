@@ -26,7 +26,7 @@ export default {
   serverExternalPackages: ['playwright-core', '@sparticuz/chromium', '@libsql/client', 'postgres', 'nodemailer'],
   outputFileTracingIncludes: {
     '/api/scan': chromiumFiles,
-    '/admin': chromiumFiles, // looks for a company's phone number on its website
+    '/admin': [...chromiumFiles, ...reportFonts], // looks for a phone number on a website, and sends the summary PDF
     '/api/report/**': [...chromiumFiles, ...reportFonts],
   },
   poweredByHeader: false,

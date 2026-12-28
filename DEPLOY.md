@@ -20,6 +20,7 @@ Set these in the host (Vercel: Project → Settings → Environment Variables; V
 | `PUBLIC_URL` | The live address, e.g. `https://dpdp.ikf.co.in` |
 | `BRAND_EMAIL` | `enquiry@ikf.co.in` |
 | `MAIL_WEBHOOK_URL`, `MAIL_SECRET` | For sending emails with the Google script (see `email-script/SETUP.md`). Not needed when an owner connects Gmail or another mailbox in the admin, under Settings. Saved mailbox passwords are locked with `GOOGLE_CLIENT_SECRET`: after changing it, type them again. The older names `SHEET_WEBHOOK_URL` and `SHEET_SECRET` still work |
+| `PAGESPEED_API_KEY` | For the speed part of the reports: a free Google Cloud key for the PageSpeed Insights API. Without it the reports say that the speed is not measured yet. |
 | `SCANS_PER_HOUR` | Checks per visitor per hour, e.g. `5` |
 
 Leave out any local test settings (such as `ALLOW_PRIVATE_HOSTS`).

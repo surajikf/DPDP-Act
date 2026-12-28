@@ -1,0 +1,211 @@
+// The email and the WhatsApp message with the summary report, from the page of a person to the mailbox.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { registerHooks } from 'node:module';
+import { startMailbox } from './mailbox.js';
+import { answer, sample, speed } from './samples.js';
+
+registerHooks({ resolve: (name, context, next) => next(name === 'next/server' ? 'next/server.js' : name, context) });
+for (const key of ['SUPABASE_DB_URL', 'POSTGRES_URL', 'DATABASE_URL', 'TURSO_DATABASE_URL', 'SHEET_WEBHOOK_URL', 'MAIL_WEBHOOK_URL', 'INSTANTLY_API_KEY', 'PAGESPEED_API_KEY']) delete process.env[key];
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dpdp-summary-'));
+Object.assign(process.env, { GOOGLE_CLIENT_ID: 'client-1', GOOGLE_CLIENT_SECRET: 'secret-1', ADMIN_EMAILS: 'owner@ikf.test, @team.test', ALLOW_PRIVATE_HOSTS: '127.0.0.1:4041' });
+
+const admin = await import('../app/admin/route.js');
+const google = await import('../app/api/auth/google/route.js');
+const db = await import('../lib/db.js');
+const { closeBrowser } = await import('../lib/browser.js');
+const { forgetSetting, keepSetting, lock } = await import('../lib/settings.js');
+const { draftFor, OPTIONS } = await import('../lib/summary-email.js');
+const { whatsappText } = await import('../lib/messages.js');
+const box = await startMailbox(4041, { user: 'sales@ikf.test', password: 'pass' });
+after(async () => { box.close(); await closeBrowser(); });
+
+let identity;
+let script = () => Response.json({ ok: true, version: 4 });
+const toScript = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, options) => {
+  if (String(url) === 'https://mail.test/') { toScript.push(JSON.parse(options.body)); return script(toScript.at(-1)); }
+  if (String(url).startsWith('https://www.googleapis.com/pagespeedonline')) return Response.json(answer(0.5, 1));
+  if (String(url).startsWith('https://oauth2.googleapis.com/')) return Response.json({ id_token: `x.${Buffer.from(JSON.stringify(identity)).toString('base64url')}.x` });
+  return realFetch(url, options);
+};
+async function signIn(email, hd) {
+  const ask = (query, cookie) => google.GET(new Request(`http://x.test/api/auth/google${query}`, { headers: { host: 'x.test', ...(cookie && { cookie }) } }));
+  const start = await ask('?next=/admin');
+  const to = new URL(start.headers.get('location'));
+  identity = { iss: 'https://accounts.google.com', aud: 'client-1', exp: Date.now() / 1000 + 60, nonce: to.searchParams.get('nonce'), email_verified: true, name: 'Priya Rao', email, hd };
+  return (await ask(`?code=1&state=${to.searchParams.get('state')}`, start.headers.get('set-cookie').split(';')[0])).headers.getSetCookie()[0]?.split(';')[0];
+}
+const owner = await signIn('owner@ikf.test');
+const member = await signIn('kiran@team.test', 'team.test');
+const see = async (query, cookie = member) => (await admin.GET(new Request(`http://x.test/admin${query}`, { headers: { host: 'x.test', cookie } }))).text();
+const send = (body, cookie = member) => admin.POST(new Request('http://x.test/admin', { method: 'POST', body: new URLSearchParams(body), headers: { host: 'x.test', origin: 'http://x.test', cookie } }));
+const plain = (text) => text.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+// The form as the browser would send it.
+const formOf = (html) => {
+  const [form] = html.match(/<form[^>]*data-letter>[\s\S]*?<\/form>/);
+  const fields = Object.fromEntries([...form.matchAll(/<input[^>]*>/g)].map(([tag]) => [/name="([^"]*)"/.exec(tag)[1], plain(/value="([^"]*)"/.exec(tag)?.[1] || '')]));
+  return { ...fields, body: plain(/<textarea[^>]*>([\s\S]*?)<\/textarea>/.exec(form)[1]) };
+};
+const received = (mail) => mail.raw.replace(/=\n/g, '');
+const useMailbox = () => keepSetting('send:dpdp', { method: 'smtp', address: 'sales@ikf.test', name: 'IKF', host: '127.0.0.1', port: 4041, user: 'sales@ikf.test', secret: lock('pass') }, 'test');
+
+const scanId = await db.saveScan({ ...sample, finalUrl: 'https://shop.example/' });
+const { id: leadId } = await db.saveLead({ scanId, name: 'Asha Kulkarni', email: 'asha@shop.example', phone: '+91 90000 00001', marketing: false, url: 'https://shop.example/', result: sample, kind: 'report' });
+await db.saveSpeed('shop.example', speed);
+await db.addContact({ host: 'found.example', name: 'Ravi', role: '', email: 'ravi@found.example', phone: '', author: 'Priya' });
+
+const person = { name: 'Asha Kulkarni', email: 'asha@shop.example', token: 't' };
+const draft = (option, extra = {}) => draftFor({ person, host: 'shop.example', result: sample, user: 'Priya Rao', all: {}, option, ...extra });
+
+test('all five emails are filled in, with nothing left open', () => {
+  assert.equal(Object.keys(OPTIONS).length, 5);
+  for (const id of Object.keys(OPTIONS)) {
+    const d = draft(id);
+    assert.match(d.body, /^Dear Asha Kulkarni,\n\n/);
+    assert.match(d.body, /\n\nYours sincerely,\nPriya Rao\nI Knowledge Factory Pvt\. Ltd\.$/);
+    assert.match(d.body, /13 May 2027/);
+    assert.ok(d.subject.includes('shop.example') && !/[{}]|undefined/.test(d.subject + d.body), id);
+  }
+  assert.equal(draft('9').option, '1', 'an unknown option is the first one');
+  assert.equal(draft('', { all: { summary: { chosen: '3' } } }).option, '3');
+  assert.match(draft('1', { person: { ...person, name: 'Front desk' } }).body, /^Dear Sir or Madam,/);
+});
+
+test('people who never asked us are not thanked for asking, and no report is promised where there is none', () => {
+  const found = { name: 'Ravi', email: 'r@x.test' };
+  assert.doesNotMatch(draft('1', { person: found }).body, /Thank you|your request/i);
+  assert.match(draft('1', { person: found }).body, /attached/);
+  for (const p of [found, person]) assert.doesNotMatch(draft('1', { person: p, result: null }).body, /attached|ready/);
+  assert.match(draft('1', { result: null }).body, /could not open it/);
+});
+
+test('the WhatsApp message says only what we know', () => {
+  const say = (extra) => whatsappText({ person, host: 'shop.example', result: sample, speed, user: 'Priya Rao', ...extra });
+  assert.match(say(), /^Hello Asha Kulkarni, this is Priya Rao from IKF\.\n\nThank you for requesting a DPDP review of shop\.example\. Your summary report is ready\.\n\n• DPDP score: \d+ out of 100, with \d+ gaps to fix\n• Mobile speed: 38 out of 100\n• Built with: WordPress, /);
+  assert.match(say({ sent: true }), /is ready, and I have sent it to your email\./);
+  assert.doesNotMatch(say({ speed: null }), /speed/i);
+  assert.doesNotMatch(say({ result: { ...sample, tech: undefined } }), /Built with/);
+  assert.doesNotMatch(say({ person: { name: 'Ravi' } }), /Thank you/);
+  assert.doesNotMatch(say({ result: null }), /ready|score/);
+});
+
+test('one card replaces the old messages, filled in for the person', async () => {
+  await useMailbox();
+  const html = await see('?site=shop.example');
+  const f = formOf(html);
+  assert.deepEqual([f.to, f.option, f.person], ['asha@shop.example', '1', `lead-${leadId}`]);
+  assert.equal(f.subject, 'Your DPDP Summary Report Is Ready: shop.example');
+  assert.match(f.body, /Priya Rao/);
+  assert.doesNotMatch(html, /After a missed call|Follow-up<\/h3>/);
+  assert.equal(html.match(/>Summary PDF</g).length, 1, 'in Summary');
+  assert.equal(html.match(/>Detailed PDF</g).length, 1, 'in Detailed');
+  assert.match(html, /https:\/\/wa\.me\/919000000001\?text=Hello%20Asha/);
+  assert.match(html, /href="mailto:asha@shop\.example\?subject=/);
+  assert.match(formOf(await see('?site=shop.example&option=5')).subject, /^DPDP Summary Report:/);
+  assert.match(await see('?site=shop.example&option=4'), /We have not confirmed that/);
+});
+
+test('Send sends one email with the PDF, also after a double tap', async () => {
+  const f = formOf(await see('?site=shop.example'));
+  const body = { ...f, body: `${f.body}\n<b>P.S.</b>` };
+  const answers = await Promise.all([send(body), send(body)]);
+  assert.deepEqual(answers.map((r) => r.headers.get('location').match(/ok=([\w-]+)/)[1]).sort(), ['summary-sent', 'summary-twice']);
+  assert.equal(box.received.length, 1);
+  const raw = received(box.received[0]);
+  assert.match(raw, /filename="?dpdp-summary-shop\.example\.pdf/);
+  assert.ok(raw.includes(Buffer.from('%PDF-').toString('base64').slice(0, 6)));
+  assert.match(raw, /&lt;b&gt;P\.S/, 'what is typed stays text');
+  assert.doesNotMatch(raw.slice(raw.indexOf('<!doctype html>')), /<b>P\.S/);
+  const html = await see('?site=shop.example');
+  assert.match(html, /class="sent">.*Sent on/);
+  assert.match(html, /sent it to your email/);
+  assert.match(html, /Email sent to asha@shop\.example/);
+  assert.equal((await send({ ...formOf(html) })).status, 303, 'it can be sent again on purpose');
+  assert.equal(box.received.length, 2);
+});
+
+test('a wrong form is shown again with what was typed, and nothing goes out', async () => {
+  const before = box.received.length;
+  const f = formOf(await see('?site=shop.example'));
+  for (const [change, why] of [[{ to: 'a@b.test, c@d.test' }, /one valid email/], [{ body: '' }, /Fill in/], [{ body: 'Dear {name}' }, /Replace \{name\}/]]) {
+    const response = await send({ ...f, subject: 'My own subject', ...change });
+    assert.equal(response.status, 422);
+    const html = await response.text();
+    assert.match(html, why);
+    assert.equal(formOf(html).subject, 'My own subject');
+    assert.notEqual(formOf(html).draft, f.draft);
+  }
+  assert.equal((await send({ ...f, person: 'lead-999' })).status, 404);
+  assert.equal(box.received.length, before);
+});
+
+test('someone the team added: no address in the record, but the page knows it was sent', async () => {
+  await db.saveScan({ ...sample, finalUrl: 'https://found.example/' });
+  const f = formOf(await see('?site=found.example'));
+  assert.match(f.body, /^Dear Ravi,\n\nWe checked found\.example/);
+  assert.equal((await send(f)).status, 303);
+  const html = await see('?site=found.example');
+  assert.match(html, /Summary report sent by email\./);
+  assert.match(html, /class="sent">/);
+  const [contact] = (await db.listContacts?.() || []).filter((c) => c.host === 'found.example');
+  if (contact) {
+    const [mail] = await db.mailsForContact(contact.id);
+    assert.deepEqual([mail.recipient, mail.html], ['', '']);
+  }
+});
+
+test('the Google script: an old one is refused, the new one gets the PDF', async () => {
+  await forgetSetting('send:dpdp');
+  Object.assign(process.env, { MAIL_WEBHOOK_URL: 'https://mail.test/', MAIL_SECRET: 's' });
+  try {
+    for (const old of [{ ok: true, version: 3 }, { ok: true }]) {
+      script = () => Response.json(old);
+      const response = await send(formOf(await see('?site=shop.example')));
+      assert.equal(response.status, 422);
+      assert.match(await response.text(), /cannot attach the PDF yet, so nothing was sent/);
+    }
+    assert.ok(toScript.every((m) => m.type === 'ping'), 'no email without its PDF');
+    script = () => Response.json({ ok: true, version: 4 });
+    assert.equal((await send(formOf(await see('?site=shop.example')))).status, 303);
+    const mail = toScript.at(-1);
+    assert.equal(Buffer.from(mail.attachment.data, 'base64').subarray(0, 5).toString(), '%PDF-');
+    assert.equal(mail.name, 'I Knowledge Factory Pvt. Ltd.');
+    script = (m) => { if (m.type === 'ping') return Response.json({ ok: true, version: 4 }); throw new DOMException('late', 'TimeoutError'); };
+    assert.match(await (await send(formOf(await see('?site=shop.example')))).text(), /could not confirm that the email went out/);
+    script = (m) => Response.json(m.type === 'ping' ? { ok: true, version: 4 } : { ok: false, error: 'Daily email limit reached' });
+    assert.match(await (await send(formOf(await see('?site=shop.example')))).text(), /could not be sent/);
+  } finally { delete process.env.MAIL_WEBHOOK_URL; delete process.env.MAIL_SECRET; }
+  const off = await see('?site=shop.example');
+  assert.match(off, /Emails are off, so this page cannot send/);
+  assert.equal((await send(formOf(off))).status, 422);
+});
+
+test('the speed can be tested from the page', async () => {
+  assert.match(await (await send({ kind: 'speed-test', host: 'shop.example' })).text(), /not set up yet/);
+  process.env.PAGESPEED_API_KEY = 'k';
+  try {
+    assert.equal((await send({ kind: 'speed-test', host: 'shop.example' })).status, 303);
+    assert.match(await see('?site=shop.example'), /Phone <b>50<\/b>, computer <b>50<\/b>/);
+  } finally { delete process.env.PAGESPEED_API_KEY; }
+});
+
+test('owners choose the first option and change its words', async () => {
+  const words = { kind: 'settings-summary', id: 'summary', option: '2', subject: 'Report for {website}', body: 'Dear {name},\n\nHello.\n\n{sender}' };
+  assert.equal((await send(words)).status, 403, 'only owners');
+  assert.match(await (await send({ ...words, body: 'Dear {nam}' }, owner)).text(), /do not know \{nam\}/);
+  assert.equal((await send(words, owner)).status, 303);
+  assert.equal((await send({ ...words, kind: 'settings-summary-first' }, owner)).status, 303);
+  const f = formOf(await see('?site=shop.example'));
+  assert.deepEqual([f.option, f.subject, f.body], ['2', 'Report for shop.example', 'Dear Asha Kulkarni,\n\nHello.\n\nPriya Rao']);
+  assert.match((await (await send({ ...words, kind: 'settings-preview' }, owner)).json()).subject, /example\.com/);
+  assert.equal((await send({ ...words, kind: 'settings-summary-original' }, owner)).status, 303);
+  assert.equal(formOf(await see('?site=shop.example')).subject, 'DPDP Review of shop.example: Summary Report');
+  const page = await see('?view=settings&edit=summary&option=4', owner);
+  assert.match(page, /We have not confirmed that/);
+  assert.match(await see('?view=settings', owner), /Used first: 2\. Where to begin/);
+});

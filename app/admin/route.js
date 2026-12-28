@@ -1,14 +1,18 @@
-import { archiveSite, hit, unarchiveSite, accessOf, addContact, addNote, decideAccess, deleteContact, deleteLead, deleteNote, deleteNotesFor, deleteRequest, coldState, deleteSite, finishRequest, getLead, getScan, getCold, listRequests, listTeam, mailFailing, mailsForLead, notesFor, purgeOld, removeCold, saveFollowup, siteKey, storageWarning, updateCold, updateContact, updateLead, updateNote } from '../../lib/db.js';
+import crypto from 'node:crypto';
+import { archiveSite, claimMail, contactMail, hit, unarchiveSite, accessOf, addContact, addNote, decideAccess, deleteContact, deleteLead, deleteNote, deleteNotesFor, deleteRequest, coldState, deleteSite, finishRequest, getLead, getScan, getCold, listRequests, listTeam, mailDropped, mailFailed, mailFailing, mailsForContact, mailsForLead, mailSent, notesFor, purgeOld, removeCold, saveFollowup, siteKey, storageWarning, updateCold, updateContact, updateLead, updateNote } from '../../lib/db.js';
 import { later, sendAfter } from '../../lib/after.js';
 import { mailOn, sendEmailNow, sendMailNow, tryMailbox } from '../../lib/send.js';
-import { exampleEmail, testEmail, WORDS } from '../../lib/mail.js';
-import { forgetSetting, GMAIL, isOn, keepSetting, lock, scriptOn, senderOf, settings, unlock, wordsOf } from '../../lib/settings.js';
-import { emailPage, MOST_ALERTS, PARTS, senderPage, settingsPage } from '../../lib/settings-view.js';
+import { exampleEmail, hostOf, testEmail, WORDS } from '../../lib/mail.js';
+import { answersTo, forgetSetting, GMAIL, isOn, keepSetting, lock, scriptOn, senderOf, settings, unlock, wordsOf } from '../../lib/settings.js';
+import { emailPage, MOST_ALERTS, PARTS, senderPage, settingsPage, summaryPage } from '../../lib/settings-view.js';
+import { exampleSummary, firstOption, isOption, leftover, letterHtml, OPTIONS, PLACES } from '../../lib/summary-email.js';
+import { runSpeed, speedFor, speedOn, WHY } from '../../lib/speed.js';
+import { BRAND } from '../../lib/brand.js';
 import { clean, escapeHtml as e, isEmail } from '../../lib/http.js';
 import { currentUser, googleOn, safeNext, sameOrigin, signOutCookie } from '../../lib/admin-auth.js';
 import { dayText, istDay, istStamp } from '../../lib/dates.js';
 import { afterCall, callLine, callList, loadSites, monthlyResults, OUTCOMES, STATUSES, statusLine } from '../../lib/pipeline.js';
-import { addPage, ago, chosenWebsites, confirmPage, loginPage, menuCounts, messagePage, requestsPage, sitePage, teamPage, websiteResultsPage, websitesPage } from '../../lib/admin-view.js';
+import { addPage, ago, chosenWebsites, confirmPage, loginPage, menuCounts, messagePage, personKey, requestsPage, sitePage, teamPage, websiteResultsPage, websitesPage } from '../../lib/admin-view.js';
 import { coldLink, chosenLeads, leadPage, leadsPage, rupees } from '../../lib/cold-view.js';
 import { afterContact, milestones, COLD, COLD_OUTCOMES, coldMark, coldNext, coldWaiting, conversation, facts, loadCold, pushStatus, syncCold, syncDue, wantOf } from '../../lib/cold.js';
 import { coldResults } from '../../lib/cold-results.js';
@@ -19,7 +23,7 @@ import { withBase } from '../../lib/base.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 120; // a speed test can take 90 seconds
 
 // Nothing from other websites may run here, and these pages may not be put inside others.
 // Pictures are allowed because the copies of sent emails show the IKF logo.
@@ -79,18 +83,30 @@ function otherWork(requests, ctx) {
     + (ctx.owner && ctx.counts.team ? `<p class="small"><a href="${withBase('/admin?view=team')}">${ctx.counts.team === 1 ? '1 person is' : `${ctx.counts.team} people are`} asking to use this admin</a></p>` : '');
 }
 
+// The newest full result: the last check, or the copy kept with an enquiry. The PDF links open the same one.
+async function resultOf(site) {
+  if (site.scans[0]) return getScan(site.scans[0].id);
+  const lead = site.leads.find((l) => l.kind !== 'review');
+  return lead ? JSON.parse((await getLead(lead.id)).result) : null;
+}
+const speedOf = (site, result) => speedFor(siteKey(result?.finalUrl || site.host));
+const isSummary = (m) => m.id.startsWith('summary-');
+
 async function showSite(sites, host, ctx, status = 200) {
   const site = sites.find((s) => s.host === siteKey(host));
   if (!site) return html(messagePage('That website is not here', 'It may have been deleted, or the address has a typing mistake.', ctx), 404);
-  // The newest full result: the last check, or the copy kept with an enquiry.
-  const reported = site.leads.find((l) => l.kind !== 'review');
-  const [result, notes, ...mails] = await Promise.all([
-    site.scans[0] ? getScan(site.scans[0].id) : reported ? getLead(reported.id).then((l) => JSON.parse(l.result)) : null,
-    notesFor(site.host), ...site.leads.map((l) => mailsForLead(l.id)),
+  const p = site.person;
+  const added = p && !site.leads.includes(p);
+  const [result, notes, all, mailReady, toContact, ...mails] = await Promise.all([
+    resultOf(site), notesFor(site.host), settings(), mailOn(), added ? mailsForContact(p.id) : [], ...site.leads.map((l) => mailsForLead(l.id)),
   ]);
+  const summary = {
+    all, mailReady, draftId: crypto.randomUUID(), speed: await speedOf(site, result),
+    mails: added ? toContact : mails.flat().filter((m) => isSummary(m) && Number(m.lead_id) === p?.id),
+  };
   const owners = [...new Set([ctx.user, ...sites.map((s) => s.owner)].filter(Boolean))].sort();
   const next = callList(sites).find((s) => s !== site);
-  return html(sitePage({ site, result, notes, mails: mails.flat(), owners, next, ctx }), status);
+  return html(sitePage({ site, result, notes, mails: mails.flat(), owners, next, summary, ctx }), status);
 }
 
 // Notes about a lead are kept under this name, apart from the notes about websites.
@@ -122,6 +138,7 @@ async function showLead(email, { sites, cold, ctx }, status = 200) {
 async function showSettings(part, edit, ctx, status = 200) {
   const all = await settings({ fresh: true });
   if (Object.hasOwn(WORDS, edit || '')) return html(emailPage({ id: edit, all, ctx }), status);
+  if (edit === 'summary') return html(summaryPage({ option: isOption(ctx.option) ? ctx.option : firstOption(all), all, ctx }), status);
   if (edit === 'sender') return html(senderPage({ part, all, ctx }), status);
   return html(settingsPage({ part, all, cold: part === 'cold' ? { on: instantlyOn(), state: await coldState() } : null, ctx }), status);
 }
@@ -133,7 +150,7 @@ async function show(request, { name: user, owner, email }) {
   const query = new URL(request.url).searchParams;
   const view = query.get('view');
   const [sites, requests, team, cold] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : [], loadCold()]);
-  const ctx = { user, owner, email, counts: menuCounts(sites, requests, team, coldWaiting(cold)), ok: query.get('ok'), part: query.get('edit') };
+  const ctx = { user, owner, email, counts: menuCounts(sites, requests, team, coldWaiting(cold)), ok: query.get('ok'), part: query.get('edit'), tab: query.get('tab'), option: query.get('option') };
   if (view === 'cold' && query.get('format') === 'fresh') return freshLeads(cold);
   if (view === 'cold') return query.get('format') === 'csv' ? csvFile('leads', LEAD_COLUMNS, chosenLeads(cold, query, user).list) : showLeads(cold, query, ctx);
   // A saved link with a period is one to the cold emails.
@@ -209,15 +226,67 @@ const SITE_CHANGES = {
     if (changes.length) await addNote(site.host, changes.join(' '), { author: user, kind: 'log' });
     return onSite(site.host, 'followup');
   },
+  // Sends the email from the summary card, with the PDF. It goes out only when someone presses Send.
+  async 'summary-send'({ form, user, site }) {
+    const p = [...site.leads, ...site.contacts].find((x) => personKey(site, x) === form.get('person'));
+    if (!p || site.archived) return null;
+    const no = (why) => { throw new Refused('summary', why); };
+    const to = clean(form.get('to'), 200);
+    const subject = clean(form.get('subject'), 200).replace(/\s+/g, ' ');
+    const body = clean(form.get('body'), 4000).replace(/\r\n?/g, '\n');
+    const draft = String(form.get('draft') || '');
+    if (!isEmail(to)) no('Enter one valid email address.');
+    if (!subject || !body) no('Fill in the subject and the message.');
+    if (leftover(`${subject} ${body}`)) no(`Replace ${leftover(`${subject} ${body}`)} with the right words first.`);
+    if (!/^[0-9a-f-]{36}$/.test(draft)) no('Please check the email and press Send again.');
+    if (!await mailOn()) no('Emails are off, so nothing was sent.');
+    const result = await resultOf(site);
+    if (!Array.isArray(result?.findings)) no('There is no report for this website yet, so nothing was sent.');
+    if (!await hit('summary-send', 60, 3_600_000)) no('That is a lot of emails. Please wait an hour. Nothing was sent.');
+    const isLead = site.leads.includes(p);
+    const mailId = isLead ? `summary-${draft}` : `${contactMail(p.id)}${draft}`;
+    const html = letterHtml(body);
+    // A second tap, or a page that was sent before and opened again with the Back button.
+    if (!await claimMail({ id: mailId, leadId: isLead ? p.id : null, to, subject, html })) return onSite(site.host, 'summary-twice');
+    try {
+      const { reportPdf } = await import('../../lib/report.js');
+      const content = await reportPdf(result, { kind: 'summary', speed: await speedOf(site, result) })
+        .catch((error) => { console.error('Summary PDF:', error.message); throw new Error('The PDF could not be made, so nothing was sent. Please try again in a minute.'); });
+      const name = `dpdp-summary-${hostOf(result.finalUrl).replace(/[^a-z0-9.-]/gi, '')}.pdf`;
+      await sendMailNow({ to, subject, html, text: body, mailId, from: BRAND.legalName, replyTo: answersTo(await settings()), attachment: { name, type: 'application/pdf', content: Buffer.from(content) } });
+    } catch (error) {
+      console.error('Summary email:', error.message);
+      await mailFailed(mailId, error.message);
+      await mailDropped(mailId);
+      if (error.unsure) no('We could not confirm that the email went out. Look in the Sent folder of the sending account before you try again.');
+      no(/^(We|Google|The) /.test(error.message) ? error.message : 'The email could not be sent. Please try again in a minute.');
+    }
+    // It is on its way: a problem with the record must not look like a failed email.
+    try {
+      await mailSent(mailId);
+      if (!isLead) await addNote(site.host, 'Summary report sent by email.', { author: user, kind: 'log' });
+    } catch (error) { console.error('Email record failed:', error.message); }
+    return onSite(site.host, 'summary-sent');
+  },
+  async 'speed-test'({ site }) {
+    const no = (why) => { throw new Refused('speed', why); };
+    if (!speedOn()) no('Speed tests are not set up yet.');
+    if (!await hit('speed-test', 60, 3_600_000)) no('That is a lot of speed tests. Please wait an hour.');
+    const result = await resultOf(site);
+    const speed = await runSpeed(result?.finalUrl || `https://${site.host}`, { force: true });
+    if (!speed) no('This website is being tested right now. Open this page again in a minute.');
+    if (speed.failed) no(`${WHY[speed.failed] || WHY.other} You can try again later.`);
+    return onSite(site.host, 'speed&tab=details');
+  },
   async 'note-edit'({ form, site, id }) {
     const note = clean(form.get('note'), 1000);
     if (!note) throw new Refused(`note-${id}`, 'Write something in the note.');
     await updateNote(id, site.host, note);
-    return onSite(site.host, 'note');
+    return onSite(site.host, 'note&tab=details');
   },
   async 'note-delete'({ site, id }) {
     await deleteNote(id, site.host);
-    return onSite(site.host, 'deleted-note');
+    return onSite(site.host, 'deleted-note&tab=details');
   },
   async 'contact-edit'({ form, site, id }) {
     await updateContact(id, site.host, person(form, `contact-${id}`));
@@ -437,8 +506,28 @@ const SETTINGS_CHANGES = {
     return onSettings(part, 'tested', id);
   },
 };
+// The five versions of the summary email. Only words that differ from ours are kept.
+async function changeSummary(kind, form, ctx) {
+  const option = String(form.get('option') || '');
+  if (!isOption(option)) return null;
+  const { subject, body } = mailWords(form);
+  if (kind === 'settings-preview') return Response.json(exampleSummary({ subject, body }), { headers: { 'Cache-Control': 'no-store' } });
+  const kept = (await settings({ fresh: true })).summary || {};
+  const words = { ...kept.words };
+  const save = (chosen, ok) => keepSetting('summary', { chosen, words }, ctx.user).then(() => go(onSettings('dpdp', ok, `summary&option=${option}`)));
+  const chosen = firstOption({ summary: kept });
+  if (kind === 'settings-summary-first') return save(option, 'first');
+  if (kind === 'settings-summary-original') { delete words[option]; return save(chosen, 'original'); }
+  if (kind !== 'settings-summary') return null;
+  const wrong = [...`${subject} ${body}`.matchAll(/\{([^{}]*)\}/g)].find(([, key]) => !Object.hasOwn(PLACES, key));
+  const why = !subject || !body ? 'Fill in the subject and the message.' : wrong ? `We do not know ${wrong[0]} in this email. You can use ${Object.keys(PLACES).map((k) => `{${k}}`).join(', ')}.` : '';
+  if (why) return showSettings('dpdp', 'summary', { ...ctx, option, bad: refusal(new Refused('mail', why), form) }, 422);
+  if (subject === OPTIONS[option].subject && body === OPTIONS[option].body) delete words[option]; else words[option] = { subject, body };
+  return save(chosen, 'settings');
+}
 async function changeSettings(kind, form, ctx) {
   const id = String(form.get('id') || '');
+  if (id === 'summary') return changeSummary(kind, form, ctx);
   const needsId = /-(mail|original|preview|switch)$/.test(kind);
   if ((needsId || id) && !Object.hasOwn(WORDS, id)) return null;
   const part = id ? WORDS[id].part : form.get('of') === 'cold' ? 'cold' : 'dpdp';
