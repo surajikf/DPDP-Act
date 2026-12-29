@@ -158,6 +158,25 @@ test('tracking that waits for the first movement of the visitor is still found',
   }
 });
 
+test('a cookie box that comes 10 seconds after the page is seen, and one that never comes is not made up', async () => {
+  process.env.ALLOW_PRIVATE_HOSTS = '127.0.0.1:4065,127.0.0.1:4066';
+  const page = (late) => `<title>Shop</title><h1>Shop</h1><p>${'Welcome to our shop. '.repeat(10)}</p><script src="https://www.googletagmanager.com/gtag/js?id=G-TEST"></script>
+    <script>${late ? `setTimeout(() => { document.body.insertAdjacentHTML('beforeend', '<div id="cookie-box" style="position:fixed;bottom:0;width:100%;height:90px">We use cookies. <button>Accept all</button> <button>Reject all</button></div>'); }, 10000);` : ''}</script>`;
+  const servers = await Promise.all([[4065, true], [4066, false]].map(([port, late]) => new Promise((resolve) => {
+    const s = http.createServer((req, res) => { res.writeHead(req.url === '/' ? 200 : 404, { 'Content-Type': 'text/html' }); res.end(req.url === '/' ? page(late) : 'No'); }).listen(port, '127.0.0.1', () => resolve(s));
+  })));
+  try {
+    const [late, never] = await Promise.all([4065, 4066].map((port) => scan(`http://127.0.0.1:${port}/`)));
+    const of = (r, id) => r.findings.find((f) => f.id === id).status;
+    assert.equal(of(late, 'consent-banner'), 'pass');
+    assert.equal(of(late, 'trackers-before-consent'), 'fail', 'the box does not undo the tracking before it');
+    assert.equal(of(never, 'consent-banner'), 'fail');
+  } finally {
+    for (const s of servers) { s.closeAllConnections(); s.close(); }
+    delete process.env.ALLOW_PRIVATE_HOSTS;
+  }
+});
+
 test('refused, missing and wrong pages are told apart on a real website', async () => {
   const form = '<form><input type="email" name="email"><button>Subscribe</button></form>';
   const home = `<title>Shop</title><h1>Shop</h1><p>${'Welcome to our shop. '.repeat(10)}</p><a href="/privacy">Privacy Policy</a> <a href="/contact">Contact</a><form><input name="hotel"><button>Find</button></form>${form}`;
