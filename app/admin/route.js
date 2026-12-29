@@ -99,11 +99,11 @@ async function showSite(sites, host, ctx, status = 200) {
   if (!site) return html(messagePage('That website is not here', 'It may have been deleted, or the address has a typing mistake.', ctx), 404);
   const p = site.person;
   const added = p && !site.leads.includes(p);
-  const [result, notes, all, mailReady, toContact, ...mails] = await Promise.all([
-    resultOf(site), notesFor(site.host), settings(), mailOn(), added ? mailsForContact(p.id) : [], ...site.leads.map((l) => mailsForLead(l.id)),
+  const [result, notes, all, toContact, ...mails] = await Promise.all([
+    resultOf(site), notesFor(site.host), settings(), added ? mailsForContact(p.id) : [], ...site.leads.map((l) => mailsForLead(l.id)),
   ]);
   const summary = {
-    all, mailReady, draftId: crypto.randomUUID(), speed: await speedOf(site, result),
+    all, draftId: crypto.randomUUID(), speed: await speedOf(site, result),
     mails: added ? toContact : mails.flat().filter((m) => isSummary(m) && Number(m.lead_id) === p?.id),
   };
   const owners = [...new Set([ctx.user, ...sites.map((s) => s.owner)].filter(Boolean))].sort();
@@ -234,7 +234,7 @@ const SITE_CHANGES = {
     if (changes.length) await addNote(site.host, changes.join(' '), { author: user, kind: 'log' });
     return onSite(site.host, 'followup');
   },
-  // Sends the email from the summary card, with the PDF. It goes out only when someone presses Send.
+  // Sends the summary email with the PDF. No button uses it now: the team sends the email from Gmail.
   async 'summary-send'({ form, user, site }) {
     const to = clean(form.get('to'), 200);
     // 'new': there was no contact when the page was opened. A second tap finds the one the first tap saved.

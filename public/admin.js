@@ -212,11 +212,13 @@
     });
   });
 
-  // The email app opens with the address and the words as they are now, not as the page first showed them.
-  document.querySelectorAll('[data-mailto]').forEach((link) => link.addEventListener('click', () => {
+  // Gmail opens with the address and the words as they are now, not as the page first showed them.
+  document.querySelectorAll('[data-gmail]').forEach((link) => link.addEventListener('click', () => {
     const { to, subject, body } = link.closest('form').elements;
+    const url = new URL(link.href);
+    const account = url.searchParams.get('authuser');
     const part = encodeURIComponent;
-    link.href = `mailto:${part(to.value.trim()).replace('%40', '@')}?subject=${part(subject.value)}&body=${part(body.value.replace(/\r?\n/g, '\r\n'))}`;
+    link.href = `${url.origin}${url.pathname}?${account ? `authuser=${part(account)}&` : ''}view=cm&fs=1&to=${part(to.value.trim())}&su=${part(subject.value)}&body=${part(body.value.replace(/\r?\n/g, '\r\n'))}`;
   }));
 
   // Settings: a word such as {name} goes in where the cursor is, and the example follows the typing.
@@ -256,7 +258,7 @@
   const edited = new Set();
   document.addEventListener('input', (event) => {
     const form = event.target.form;
-    if (form && form.method === 'post') edited.add(form);
+    if (form && form.method === 'post' && !form.matches('[data-letter]')) edited.add(form);
   });
   addEventListener('beforeunload', (event) => { if (edited.size) event.preventDefault(); });
 

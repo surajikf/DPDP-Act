@@ -460,11 +460,12 @@ test('someone new who asks for access waits on the Team page, without an email',
 });
 
 test('the WhatsApp and email links carry the text and nothing more', async () => {
-  const { emailLink, whatsappLink } = await import('../lib/messages.js');
+  const { gmailLink, whatsappLink } = await import('../lib/messages.js');
   assert.match(whatsappLink('98765 43210', 'Hi & bye'), /^https:\/\/wa\.me\/919876543210\?text=Hi%20%26%20bye$/);
   assert.equal(whatsappLink('12345', 'x'), '');
   assert.match(whatsappLink('+65 8123 4567', 'x'), /me\/6581234567\?/, 'a number from another country keeps its own code');
-  assert.ok(emailLink('a@b.test?bcc=x@y.test', { subject: 's', text: 't' }).startsWith('mailto:a@b.test%3Fbcc%3Dx%40y.test?subject=s'));
+  const gmail = new URL(gmailLink('a@b.test&bcc=x@y.test', { subject: 'A & B', text: 'one\ntwo' }, 'me@ikf.test'));
+  assert.deepEqual([...gmail.searchParams], [['authuser', 'me@ikf.test'], ['view', 'cm'], ['fs', '1'], ['to', 'a@b.test&bcc=x@y.test'], ['su', 'A & B'], ['body', 'one\r\ntwo']]);
 });
 
 test('the results of the websites count each month', async () => {
