@@ -100,6 +100,8 @@ test('one card replaces the old messages, filled in for the person', async () =>
   assert.equal(html.match(/>Summary PDF</g).length, 1, 'in Summary');
   assert.equal(html.match(/>Detailed PDF</g).length, 1, 'in Detailed');
   assert.match(html, /https:\/\/wa\.me\/919000000001\?text=Hello%20Asha/);
+  assert.match(html, /id="whatsapp"[\s\S]*name="from" type="tel" value="\+\d[\s\S]*name="to" type="tel" value="[^"]*90000 ?00001"[\s\S]*data-send href="https:\/\/wa\.me\/919000000001[\s\S]*Send WhatsApp/);
+  assert.doesNotMatch(html, /Change the words for everyone/, 'only an owner can');
   assert.match(html, /href="mailto:asha@shop\.example\?subject=/);
   assert.doesNotMatch(html, /Which email|Where to begin|1\. Report ready/, 'one email, no choice of versions');
 });
@@ -153,6 +155,25 @@ test('someone the team added: no address in the record, but the page knows it wa
   }
 });
 
+test('a website without a contact: the address is typed in, saved, and gets one email', async () => {
+  await db.saveScan({ ...sample, finalUrl: 'https://nobody.example/' });
+  const f = formOf(await see('?site=nobody.example'));
+  assert.deepEqual([f.to, f.person], ['', 'new']);
+  const contacts = async () => (await db.listContacts()).filter((c) => c.host === 'nobody.example');
+  const before = box.received.length;
+  assert.equal((await send(f)).status, 422, 'an address is needed');
+  assert.equal((await contacts()).length, 0);
+  const typed = { ...f, to: 'office@nobody.example' };
+  const answers = await Promise.all([send(typed), send(typed)]);
+  assert.deepEqual(answers.map((r) => r.headers.get('location').match(/ok=([\w-]+)/)[1]).sort(), ['summary-sent', 'summary-twice']);
+  assert.match((await send(typed)).headers.get('location'), /summary-twice/, 'also from a page that was still open');
+  assert.equal(box.received.length, before + 1);
+  assert.deepEqual((await contacts()).map((c) => [c.name, c.email]), [['Front desk', 'office@nobody.example']]);
+  const html = await see('?site=nobody.example');
+  assert.match(html, /class="sent">/);
+  assert.equal(formOf(html).to, 'office@nobody.example');
+});
+
 test('the Google script: an old one is refused, the new one gets the PDF', async () => {
   await forgetSetting('send:dpdp');
   Object.assign(process.env, { MAIL_WEBHOOK_URL: 'https://mail.test/', MAIL_SECRET: 's' });
@@ -199,4 +220,42 @@ test('owners change the words, and can go back to ours', async () => {
   assert.equal((await send({ ...words, kind: 'settings-summary-original' }, owner)).status, 303);
   assert.equal(formOf(await see('?site=shop.example')).subject, 'Your DPDP Summary Report Is Ready: shop.example');
   assert.doesNotMatch(await see('?view=settings&edit=summary', owner), /Versions|used first/i);
+  assert.match(await see('?site=shop.example', owner), /edit=summary">Change the words for everyone/);
+
+  // The email for websites the team audited has words of its own.
+  assert.equal((await send({ ...words, id: 'checked' }, owner)).status, 303);
+  assert.equal(formOf(await see('?site=found.example')).subject, 'Report for found.example');
+  assert.equal(formOf(await see('?site=shop.example')).subject, 'Your DPDP Summary Report Is Ready: shop.example', 'the other one stays');
+  assert.match(await see('?view=settings&edit=checked', owner), /Hello\.[\s\S]*Changed /);
+  assert.equal((await send({ ...words, id: 'checked', kind: 'settings-summary-original' }, owner)).status, 303);
+  assert.equal(formOf(await see('?site=found.example')).subject, 'DPDP Summary Report: found.example');
+});
+
+test('owners change the WhatsApp message too, and it is filled in every time', async () => {
+  const chatOf = (html) => plain(/<textarea id="wa-text"[^>]*>([\s\S]*?)<\/textarea>/.exec(html)[1]);
+  const words = { kind: 'settings-summary', id: 'whatsapp', body: 'Hi {name}, {sender} here about {website}{emailed}.\n\n{results}\n\n*Call me*' };
+  const ours = chatOf(await see('?site=shop.example'));
+  const found = chatOf(await see('?site=found.example'));
+  assert.equal((await send(words)).status, 403, 'only owners');
+  assert.match(await (await send({ ...words, body: 'Hi {nam}' }, owner)).text(), /do not know \{nam\} in this message/);
+  assert.match(await (await send({ ...words, body: '' }, owner)).text(), /Fill in the message\./);
+  assert.equal((await send(words, owner)).status, 303);
+  const html = await see('?site=shop.example');
+  assert.match(chatOf(html), /^Hi Asha Kulkarni, Priya Rao here about shop\.example, and I have sent it to your email\.\n\n• DPDP score: [\s\S]*\n\n\*Call me\*$/);
+  assert.match(html, /wa\.me\/919000000001\?text=Hi%20Asha/, 'the link has the same words');
+  assert.equal(chatOf(await see('?site=found.example')), found, 'the other message stays');
+  const say = (extra) => whatsappText({ person, host: 'shop.example', result: { ...sample, score: null, tech: undefined }, user: 'Priya Rao', all: { whatsapp: words }, ...extra });
+  assert.equal(say(), 'Hi Asha Kulkarni, Priya Rao here about shop.example.\n\n*Call me*', 'no data leaves no gap');
+  assert.match(say({ person: { ...person, name: 'Front desk' } }), /^Hi, Priya Rao here/);
+
+  const list = await see('?view=settings', owner);
+  assert.match(list, /<h2>WhatsApp messages<\/h2>[\s\S]*edit=whatsapp"[\s\S]*Changed [\s\S]*edit=whatsapp-checked"/);
+  assert.doesNotMatch(await see('?view=settings&of=emails', owner), /WhatsApp messages/);
+  const page = await see('?view=settings&edit=whatsapp', owner);
+  assert.match(page, /\{results\}[\s\S]*Use our original words/);
+  assert.doesNotMatch(page, /name="subject"|data-subject/);
+  assert.match((await (await send({ ...words, kind: 'settings-preview' }, owner)).json()).html, /Hi Asha Kulkarni[\s\S]*<b>Call me<\/b>/);
+  assert.match(await see('?site=shop.example', owner), /edit=whatsapp">Change the words for everyone/);
+  assert.equal((await send({ ...words, kind: 'settings-summary-original' }, owner)).status, 303);
+  assert.equal(chatOf(await see('?site=shop.example')), ours);
 });

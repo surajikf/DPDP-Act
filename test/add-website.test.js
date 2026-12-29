@@ -59,7 +59,7 @@ test('a website alone is added with the same result as on the public page', asyn
   assert.match(html, /The reports are ready/);
   assert.equal(html.match(/>Summary PDF</g).length, 1);
   assert.equal(html.match(/>Detailed PDF</g).length, 1);
-  assert.match(html, /DPDP score[\s\S]*Speed[\s\S]*Built with[\s\S]*Find someone to call/);
+  assert.match(html, />Save contact<[\s\S]*id="summary"[\s\S]*DPDP score[\s\S]*Speed[\s\S]*Built with/);
   for (let i = 0; i < 40 && !(await db.getSpeed('sample.test'))?.mobile; i += 1) await new Promise((r) => { setTimeout(r, 50); });
   assert.equal((await db.getSpeed('sample.test')).mobile.score, 50, 'the speed test runs by itself');
 

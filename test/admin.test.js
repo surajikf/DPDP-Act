@@ -178,11 +178,11 @@ test('the first tab lists every website, the others one step each', async () => 
   assert.match(html, /Low score and left a phone number/);
   assert.match(html, /href="tel:\+919000000000"/);
   assert.match(html, /site=shop\.test[\s\S]*How did the call with Asha go\?[\s\S]*site=mail\.test[\s\S]*Left an email address, no phone/);
-  assert.match(html, /<div class="next"><div><b class="big">Call Asha first<\/b>/, 'the next step is on top');
+  assert.doesNotMatch(html, /class="next|Asha first/, 'the list starts right under the title');
   assert.equal([...html.matchAll(/<form class="after"[^>]*>/g)].filter(([tag]) => !tag.endsWith(' hidden>')).length, 0, 'the result buttons wait for a call');
   const all = await see('/admin');
   assert.ok(['shop.test', 'mail.test', 'quiet.test'].every((host) => all.includes(`site=${host}`)));
-  assert.match(all, /site=quiet\.test[\s\S]*Form not filled[\s\S]*Find a contact for quiet\.test/);
+  assert.match(all, /site=quiet\.test[\s\S]*Form not filled[\s\S]*Add a contact for quiet\.test/);
   assert.match(all, /site=ikf\.co\.in[\s\S]*?Our own website/);
   assert.ok(!html.includes('Left out'));
   const sizes = [...html.replace(/<span class="wide">([^<]*)<\/span>/g, '$1').matchAll(/<a href="[^"]*"(?: aria-current="true")?>(All websites|Call now|Call later|No contact yet|Finished) <b>(\d+)<\/b><\/a>/g)].map((m) => Number(m[2]));
@@ -468,6 +468,7 @@ test('the WhatsApp and email links carry the text and nothing more', async () =>
   const { emailLink, whatsappLink } = await import('../lib/messages.js');
   assert.match(whatsappLink('98765 43210', 'Hi & bye'), /^https:\/\/wa\.me\/919876543210\?text=Hi%20%26%20bye$/);
   assert.equal(whatsappLink('12345', 'x'), '');
+  assert.match(whatsappLink('+65 8123 4567', 'x'), /me\/6581234567\?/, 'a number from another country keeps its own code');
   assert.ok(emailLink('a@b.test?bcc=x@y.test', { subject: 's', text: 't' }).startsWith('mailto:a@b.test%3Fbcc%3Dx%40y.test?subject=s'));
 });
 
@@ -528,10 +529,18 @@ test('a result button says what will happen before it saves', async () => {
 
 test('a person\'s page opens on Summary, and Detailed holds the report, the scores and the history', async () => {
   await db.saveScan(scanOf('views.test', 40));
-  assert.doesNotMatch(await see('/admin?site=views.test'), /class="switch-view"/, 'no toggle before there is a person');
+  const cards = (page) => [...page.matchAll(/<(?:section|nav) class="(?:panel|switch)[^>]*?(?:id="(\w+)"|aria-label="(\w+)")/g)].map(([, id, label]) => id || label);
+  const nobody = await see('/admin?site=views.test');
+  assert.match(nobody, /<div class="todo">[\s\S]*id="people"[\s\S]*Search on Google[\s\S]*>Save contact<[\s\S]*class="switch-view"/, 'the form for a contact stands on the right');
+  assert.match(nobody, /name="to" type="email" value="" [^>]*placeholder="No email address yet"/);
+  assert.match(nobody, /Dear Sir or Madam,[\s\S]*views\.test/);
+  assert.match(nobody, /id="wa-to" name="to" type="tel" value="" [^>]*placeholder="No phone number yet"[\s\S]*href="#wa-to">[\s\S]*?Send WhatsApp/);
+  assert.doesNotMatch(nobody, /Find phone and email|Find someone to call|start calling/);
   await post({ kind: 'contact-add', host: 'views.test', form: 'contact-new', name: 'Uma <b>', phone: '98765 43210', email: 'uma@views.test' });
   const shown = (page) => [...page.matchAll(/data-view="(\w+)"( hidden)?/g)].map(([, id, hidden]) => `${id}${hidden ? ' off' : ''}`).join();
   const first = await see('/admin?site=views.test');
+  const same = (list) => list.filter((id) => !['people', 'call'].includes(id));
+  assert.deepEqual(same(cards(nobody)), same(cards(first)), 'the same cards in the same order, with and without a contact');
   assert.equal(shown(first), 'summary,summary,summary,details off,details off');
   assert.match(first, /id="detailed"[\s\S]*">Detailed PDF[\s\S]*<dt>DPDP score<\/dt><dd><b>40<\/b>[\s\S]*<dt>Speed[\s\S]*<dt>Built with[\s\S]*id="say"[\s\S]*id="history"/);
   assert.ok(!first.includes('Uma <b>'));
@@ -546,9 +555,8 @@ test('a person\'s page opens on Summary, and Detailed holds the report, the scor
 test('a website page names the next step, and what follows', async () => {
   await db.saveScan(scanOf('steps.test', 40));
   const next = async () => (await see('/admin?site=steps.test')).match(/<div class="next[^"]*"><div>([\s\S]*?)<\/div>/)[1];
-  assert.match(await next(), /Find someone to call/);
   const before = await see('/admin?site=steps.test');
-  assert.match(before, /Form not filled[\s\S]*Save and start calling/);
+  assert.match(before, /Form not filled[\s\S]*Save contact/);
   assert.match(before, /Ignore this website[\s\S]*Write a note for the team/);
   assert.ok(!before.includes('How did it go?'), 'nothing to save before there is someone to call');
   await post({ kind: 'contact-add', host: 'steps.test', form: 'contact-new', name: 'Uma', phone: '98765 43210', email: '' });
@@ -625,16 +633,6 @@ test('a deleted website waits in the Archive with its history, and comes back by
   await post({ kind: 'followup', host: 'arch.test', status: 'ignore', next_call: '' });
   await db.saveScan(scanOf('arch.test', 60));
   assert.equal(await inList(), false);
-});
-
-test('looking for a contact saves nothing, and says so when the website does not open', async () => {
-  await db.saveScan(scanOf('no-such-site.invalid', 40));
-  const answer = await post({ kind: 'contact-find', host: 'no-such-site.invalid' });
-  const html = await answer.text();
-  assert.equal(answer.status, 200);
-  assert.match(html, /did not open for us/);
-  assert.match(await see('/admin?site=no-such-site.invalid'), /Find phone and email for me/);
-  assert.equal((await post({ kind: 'contact-find', host: 'unknown.invalid' })).status, 404);
 });
 
 test('someone who fills in the form for our own website is shown like everyone else', async () => {

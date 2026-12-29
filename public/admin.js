@@ -133,17 +133,6 @@
     });
   }));
 
-  // Put a number or address that was found into the form.
-  document.querySelectorAll('[data-fill]').forEach((button) => {
-    button.hidden = false;
-    button.addEventListener('click', () => {
-      const field = document.getElementById(button.dataset.fill);
-      field.value = button.dataset.value;
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-      document.querySelectorAll(`[data-fill="${button.dataset.fill}"]`).forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
-    });
-  });
-
   // In a list the result buttons appear under the person who was just called. They are still there
   // when the phone comes back to this page after the call.
   const CALLED = 'called';
@@ -195,12 +184,35 @@
     });
   });
 
-  // Copy a ready-made message.
-  document.querySelectorAll('[data-copy-text]').forEach((button) => {
-    button.hidden = false;
-    button.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(button.dataset.copyText); button.textContent = 'Copied'; } catch { button.textContent = 'Select the text to copy it'; }
-      setTimeout(() => { button.textContent = 'Copy'; }, 2000);
+  // WhatsApp opens with the number and the words as they are now. The From number is only a reminder for the
+  // person who sends, so this browser remembers it.
+  document.querySelectorAll('[data-chat]').forEach((form) => {
+    const { from, to, text } = form.elements;
+    const FROM = 'whatsapp-from';
+    const wrong = form.querySelector('[role=alert]');
+    try { from.value = localStorage.getItem(FROM) || from.value; } catch { /* storage is off */ }
+    from.addEventListener('change', () => { try { if (from.value.trim()) localStorage.setItem(FROM, from.value.trim()); else localStorage.removeItem(FROM); } catch { /* storage is off */ } });
+    to.addEventListener('input', () => { wrong.hidden = true; });
+    form.addEventListener('submit', (event) => event.preventDefault());
+    form.querySelector('[data-send]').addEventListener('click', (event) => {
+      const link = event.currentTarget;
+      const abroad = /^\s*(\+|00)/.test(to.value);
+      const digits = to.value.replace(/\D/g, '').replace(/^0+/, '');
+      if (digits.length < (abroad ? 8 : 10) || digits.length > 15) {
+        event.preventDefault();
+        wrong.hidden = false;
+        to.focus();
+        return;
+      }
+      link.href = `https://wa.me/${!abroad && digits.length === 10 ? `91${digits}` : digits}?text=${encodeURIComponent(text.value.replace(/\r\n?/g, '\n'))}`;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    });
+    const copy = form.querySelector('[data-copy]');
+    copy.hidden = false;
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(text.value); copy.textContent = 'Copied'; } catch { text.select(); copy.textContent = 'Select the text to copy it'; }
+      setTimeout(() => { copy.textContent = 'Copy'; }, 2000);
     });
   });
 
@@ -236,7 +248,8 @@
           const answer = await fetch(letter.action, { method: 'POST', body: form });
           if (!answer.ok || mine !== turn) return;
           const { subject, html } = await answer.json();
-          document.querySelector('[data-subject]').textContent = subject;
+          const title = document.querySelector('[data-subject]'); // a WhatsApp message has none
+          if (title) title.textContent = subject;
           document.querySelector('iframe[srcdoc]').srcdoc = html;
         } catch { /* no connection: the example stays as it was */ }
       }, 400);

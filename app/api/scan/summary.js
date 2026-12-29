@@ -1,4 +1,4 @@
-import { percentileOf, scanHistory, siteKey } from '../../../lib/db.js';
+import { scanHistory, siteKey } from '../../../lib/db.js';
 import { headingOf, meaningOf, plainDetail } from '../../../lib/plain.js';
 import { visibleIssues } from '../../../lib/progress.js';
 
@@ -15,7 +15,6 @@ export async function summary(id, result, progress = null) {
     ...pick(['score', 'grade', 'title', 'verdict', 'risk', 'riskReason', 'coverage', 'exposure', 'exposureCrore',
       'projection', 'checks', 'areas', 'counts', 'facts', 'durationSec']),
     pages: result.pagesChecked.length,
-    percentile: await percentileOf(result.score).catch(() => null),
     progress,
     checkedAt: result.scannedAt,
     // Earlier and later checks of the same site, each openable by its id.

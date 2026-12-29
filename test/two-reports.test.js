@@ -1,4 +1,4 @@
-// The page limits of the two reports: 4 for the summary, 8 for the detailed one.
+// The page limits of the two reports: 3 for the summary, 8 for the detailed one.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { closeBrowser } from '../lib/browser.js';
@@ -16,37 +16,43 @@ const CASES = { 'some gaps': [sample, speed], 'the most gaps': [worst, speed], '
 test('both reports keep to their number of pages', async () => {
   await Promise.all(Object.entries(CASES).flatMap(([name, [result, fast]]) => KINDS.map(async (kind) => {
     const pages = pagesIn(await reportPdf(result, { kind, speed: fast }));
-    if (kind === 'summary') assert.equal(pages, name === 'no technology and speed' ? 3 : 4, `summary, ${name}`); else assert.ok(pages >= 6 && pages <= 8, `detailed, ${name}: ${pages}`);
+    if (kind === 'summary') assert.equal(pages, 3, `summary, ${name}`); else assert.ok(pages >= 6 && pages <= 8, `detailed, ${name}: ${pages}`);
   })));
 });
 
 test('nothing odd is printed, and what is missing is said to be missing', () => {
   for (const [name, [result, fast]] of Object.entries(CASES)) for (const kind of KINDS) assert.doesNotMatch(textOf(reportHtml(result, NOW, { kind, speed: fast })), /undefined|null|NaN|\[object|Invalid Date/, `${kind}, ${name}`);
-  for (const kind of KINDS) {
-    const text = textOf(reportHtml(old, NOW, { kind }));
-    assert.match(text, /speed ?(of this website has not been|: not) measured yet/i);
-    assert.match(text, /technology of this website was not read/);
-    assert.doesNotMatch(text, /Google PageSpeed/);
-  }
+  const [short, long] = KINDS.map((kind) => textOf(reportHtml(old, NOW, { kind })));
+  assert.match(short, /not measured the technology and the speed of this website yet/);
+  assert.match(long, /speed of this website has not been measured yet[\s\S]*|technology of this website was not read/i);
+  for (const text of [short, long]) assert.doesNotMatch(text, /Google PageSpeed/);
 });
 
 test('the summary says what is wrong, and leaves how to fix it to the detailed report', () => {
   const short = textOf(reportHtml(sample, NOW, { kind: 'summary', speed }));
   const long = textOf(reportHtml(sample, NOW, { speed }));
-  for (const text of [short, long]) for (const part of ['WordPress', '38', 'Pictures are larger than they need to be', 'Technical check: 5 of 9']) assert.ok(text.includes(part), part);
-  for (const fix of ['Resize the pictures', 'Create a sitemap', 'What must change']) { assert.ok(long.includes(fix), fix); assert.ok(!short.includes(fix), fix); }
+  for (const text of [short, long]) for (const part of ['38', 'Pictures are larger than they need to be', '₹250 crore', 'upper limits, not automatic charges', 'not legal advice']) assert.ok(text.includes(part), part);
+  for (const fix of ['Resize the pictures', 'Create a sitemap', 'What must change', 'Technical check', 'Score by area']) { assert.ok(long.includes(fix), fix); assert.ok(!short.includes(fix), fix); }
   assert.ok(!short.includes('The policy does not list'), 'no detail about a policy that does not exist');
 });
 
-test('the summary counts the problems, names every gap and has the whole technical check', () => {
-  const text = textOf(reportHtml(sample, NOW, { kind: 'summary', speed }));
-  const count = (status) => sample.findings.filter((f) => f.status === status).length;
-  const bad = sample.tech.checks.filter((c) => c.state === 'bad').length;
-  assert.match(text, new RegExp(`How many problems we found ${count('fail')} DPDP gaps? to close ${count('review')} DPDP points? your team should confirm ${bad} technical points? needs? work ${speed.mobile.causes.length} main causes? of slow loading`));
-  for (const c of [...sample.tech.checks.map((x) => x.name), ...speed.mobile.causes.map((x) => x.wrong)]) assert.ok(text.includes(c), c);
+test('the summary names every problem once, with the days left and nothing made up', () => {
   const html = reportHtml(sample, NOW, { kind: 'summary', speed });
-  const named = (html.match(/class="found"/g) || []).length + [...html.matchAll(/class="names(?: brief)?">(.*?)<\/div><\/div>/g)].reduce((n, [, rows]) => n + (rows.match(/<b>/g) || []).length, 0);
-  assert.equal(named, count('fail'));
+  const text = textOf(html);
+  const count = (status) => sample.findings.filter((f) => f.status === status).length;
+  const bad = sample.tech.checks.filter((c) => c.state === 'bad' && !sample.findings.some((f) => f.id === c.id && f.status === 'fail')).length;
+  const total = count('fail') + bad + speed.mobile.causes.length;
+  assert.match(text, /136 days? left/);
+  assert.match(text, new RegExp(`${total} problems on your website`));
+  for (const c of speed.mobile.causes) assert.ok(text.includes(c.wrong), c.wrong);
+  const second = html.split('<section>')[2];
+  const named = (second.match(/<div><h3>/g) || []).length + (second.match(/class="cross"/g) || []).length;
+  assert.equal(named, total);
+  const fine = textOf(reportHtml(every('pass', 100), NOW, { kind: 'summary', speed: null }));
+  assert.doesNotMatch(fine, /not ready|privacy gap/, 'a good website is not called bad');
+  const late = textOf(reportHtml(sample, Date.parse('2027-06-01T10:00:00+05:30'), { kind: 'summary', speed }));
+  assert.match(late, /The law already applies/);
+  assert.doesNotMatch(late, /days? left|only about/);
 });
 
 test('names from a website cannot become part of the page', () => {

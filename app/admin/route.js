@@ -5,7 +5,7 @@ import { mailOn, sendEmailNow, sendMailNow, tryMailbox } from '../../lib/send.js
 import { exampleEmail, hostOf, testEmail, WORDS } from '../../lib/mail.js';
 import { answersTo, forgetSetting, GMAIL, isOn, keepSetting, lock, scriptOn, senderOf, settings, unlock, wordsOf } from '../../lib/settings.js';
 import { emailPage, MOST_ALERTS, PARTS, senderPage, settingsPage, summaryPage } from '../../lib/settings-view.js';
-import { EMAIL, exampleSummary, leftover, letterHtml, PLACES } from '../../lib/summary-email.js';
+import { exampleSummary, leftover, letterHtml, LETTERS, placesOf } from '../../lib/summary-email.js';
 import { audit, busy } from '../../lib/audit.js';
 import { reasonOf } from '../../lib/errors.js';
 import { runSpeed, speedFor, speedOn, WHY } from '../../lib/speed.js';
@@ -140,7 +140,7 @@ async function showLead(email, { sites, cold, ctx }, status = 200) {
 async function showSettings(part, edit, ctx, status = 200) {
   const all = await settings({ fresh: true });
   if (Object.hasOwn(WORDS, edit || '')) return html(emailPage({ id: edit, all, ctx }), status);
-  if (edit === 'summary') return html(summaryPage({ all, ctx }), status);
+  if (Object.hasOwn(LETTERS, edit || '')) return html(summaryPage({ id: edit, all, ctx }), status);
   if (edit === 'sender') return html(senderPage({ part, all, ctx }), status);
   return html(settingsPage({ part, all, cold: part === 'cold' ? { on: instantlyOn(), state: await coldState() } : null, ctx }), status);
 }
@@ -236,10 +236,12 @@ const SITE_CHANGES = {
   },
   // Sends the email from the summary card, with the PDF. It goes out only when someone presses Send.
   async 'summary-send'({ form, user, site }) {
-    const p = [...site.leads, ...site.contacts].find((x) => personKey(site, x) === form.get('person'));
-    if (!p || site.archived) return null;
-    const no = (why) => { throw new Refused('summary', why); };
     const to = clean(form.get('to'), 200);
+    // 'new': there was no contact when the page was opened. A second tap finds the one the first tap saved.
+    const isNew = form.get('person') === 'new';
+    let p = [...site.leads, ...site.contacts].find((x) => (isNew ? (x.email || '').toLowerCase() === to.toLowerCase() : personKey(site, x) === form.get('person')));
+    if ((!p && !isNew) || site.archived) return null;
+    const no = (why) => { throw new Refused('summary', why); };
     const subject = clean(form.get('subject'), 200).replace(/\s+/g, ' ');
     const body = clean(form.get('body'), 4000).replace(/\r\n?/g, '\n');
     const draft = String(form.get('draft') || '');
@@ -251,6 +253,14 @@ const SITE_CHANGES = {
     const result = await resultOf(site);
     if (!Array.isArray(result?.findings)) no('There is no report for this website yet, so nothing was sent.');
     if (!await hit('summary-send', 60, 3_600_000)) no('That is a lot of emails. Please wait an hour. Nothing was sent.');
+    if (!p) {
+      // Two taps at the same moment must not save two contacts and send two emails.
+      const once = `summary-new-${draft}`;
+      if (!await claimMail({ id: once, leadId: null, to, subject, html: '' })) return onSite(site.host, 'summary-twice');
+      await mailSent(once);
+      const { lastInsertRowid } = await addContact({ host: site.host, name: FRONT_DESK, role: '', email: to, phone: '', author: user });
+      p = { id: Number(lastInsertRowid) };
+    }
     const isLead = site.leads.includes(p);
     const mailId = isLead ? `summary-${draft}` : `${contactMail(p.id)}${draft}`;
     const html = letterHtml(body);
@@ -542,23 +552,25 @@ const SETTINGS_CHANGES = {
     return onSettings(part, 'tested', id);
   },
 };
-// The summary email. Only words that differ from ours are kept.
-async function changeSummary(kind, form, ctx) {
-  const { subject, body } = mailWords(form);
-  if (kind === 'settings-preview') return Response.json(exampleSummary({ subject, body }), { headers: { 'Cache-Control': 'no-store' } });
-  const original = async (ok) => { await forgetSetting('summary'); return go(onSettings('dpdp', ok, 'summary')); };
+// The two emails with the summary report. Only words that differ from ours are kept.
+async function changeSummary(kind, form, ctx, id) {
+  const { key, chat, subject: ourSubject = '', body: ourBody } = LETTERS[id];
+  const { subject, body } = mailWords(form); // a WhatsApp message has no subject
+  if (kind === 'settings-preview') return Response.json(exampleSummary(id, { subject, body }), { headers: { 'Cache-Control': 'no-store' } });
+  const original = async (ok) => { await forgetSetting(key); return go(onSettings('dpdp', ok, id)); };
   if (kind === 'settings-summary-original') return original('original');
   if (kind !== 'settings-summary') return null;
-  const wrong = [...`${subject} ${body}`.matchAll(/\{([^{}]*)\}/g)].find(([, key]) => !Object.hasOwn(PLACES, key));
-  const why = !subject || !body ? 'Fill in the subject and the message.' : wrong ? `We do not know ${wrong[0]} in this email. You can use ${Object.keys(PLACES).map((k) => `{${k}}`).join(', ')}.` : '';
-  if (why) return showSettings('dpdp', 'summary', { ...ctx, bad: refusal(new Refused('mail', why), form) }, 422);
-  if (subject === EMAIL.subject && body === EMAIL.body) return original('settings');
-  await keepSetting('summary', { subject, body }, ctx.user);
-  return go(onSettings('dpdp', 'settings', 'summary'));
+  const places = placesOf(id);
+  const wrong = [...`${subject} ${body}`.matchAll(/\{([^{}]*)\}/g)].find(([, word]) => !Object.hasOwn(places, word));
+  const why = !body || (!chat && !subject) ? (chat ? 'Fill in the message.' : 'Fill in the subject and the message.') : wrong ? `We do not know ${wrong[0]} in this ${chat ? 'message' : 'email'}. You can use ${Object.keys(places).map((k) => `{${k}}`).join(', ')}.` : '';
+  if (why) return showSettings('dpdp', id, { ...ctx, bad: refusal(new Refused('mail', why), form) }, 422);
+  if (subject === ourSubject && body === ourBody) return original('settings');
+  await keepSetting(key, chat ? { body } : { subject, body }, ctx.user);
+  return go(onSettings('dpdp', 'settings', id));
 }
 async function changeSettings(kind, form, ctx) {
   const id = String(form.get('id') || '');
-  if (id === 'summary') return changeSummary(kind, form, ctx);
+  if (Object.hasOwn(LETTERS, id)) return changeSummary(kind, form, ctx, id);
   const needsId = /-(mail|original|preview|switch)$/.test(kind);
   if ((needsId || id) && !Object.hasOwn(WORDS, id)) return null;
   const part = id ? WORDS[id].part : form.get('of') === 'cold' ? 'cold' : 'dpdp';
@@ -613,13 +625,6 @@ async function change(form, { name: user, owner, email: mine }) {
       return showLead(email, { sites, cold, ctx: { ...ctx, bad: refusal(error, form) } }, 422);
     }
   }
-  // Only looks: what it finds is shown in the form, and a person saves it.
-  if (kind === 'contact-find') {
-    if (!site) return gone();
-    const { findContacts } = await import('../../lib/contacts.js');
-    const found = await findContacts(site.host).catch((error) => { console.error('Contact search:', error.message.split('\n')[0]); return { opened: false, phones: [], emails: [] }; });
-    return showSite(sites, site.host, { ...ctx, found });
-  }
   const task = Object.hasOwn(SITE_CHANGES, kind) ? SITE_CHANGES[kind] : Object.hasOwn(OTHER_CHANGES, kind) ? OTHER_CHANGES[kind] : null;
   if (!task) return html(messagePage('We did not understand that', 'Please go back and try again. Nothing was changed.', ctx), 400);
   if (Object.hasOwn(SITE_CHANGES, kind) && !site) return gone();
@@ -648,7 +653,10 @@ export async function GET(request) {
   let me;
   try {
     me = await currentUser(request);
-    if (me) return await show(request, me);
+    if (me) {
+      sendAfter(); // emails that failed earlier go out as soon as the team looks in
+      return await show(request, me);
+    }
   } catch (error) { return failed(error, me?.name || ''); }
   const query = new URL(request.url).searchParams;
   const next = safeNext(query.get('next') || `/admin${new URL(request.url).search}`);

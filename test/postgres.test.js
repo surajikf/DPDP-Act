@@ -45,7 +45,6 @@ test('checks and leads are saved and read back with numbers intact', async () =>
   assert.equal(saved.kind, 'review');
   assert.equal(saved.score, null);
   assert.equal((await db.listLeads()).length, 2);
-  assert.equal(await db.percentileOf(60), null, 'too few checks to compare');
 });
 
 test('the outbox keeps order, claims rows once and schedules emails', async () => {
@@ -55,6 +54,7 @@ test('the outbox keeps order, claims rows once and schedules emails', async () =
   const due = await db.dueMail();
   assert.deepEqual(due.map((r) => JSON.parse(r.payload).subject), ['one', 'two'], 'the scheduled email is not due yet');
   assert.equal(await db.mailScheduled(), 1);
+  assert.ok((await db.addContact({ host: 'id.test', name: 'A', role: '', email: 'a@id.test', phone: '' })).lastInsertRowid > 0, 'a new contact gives its number');
   const claims = await Promise.all([db.claimOutbox(due[0]), db.claimOutbox(due[0])]);
   assert.deepEqual(claims.sort(), [false, true]);
   await db.retryOutbox(due[1].id, 1);

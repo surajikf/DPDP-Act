@@ -19,9 +19,11 @@ export async function GET(request) {
     && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected));
   if (!ok) return new Response('Unauthorised', { status: 401 });
   try {
-    await purgeOld();
-    await syncCold();
+    // Waiting emails do not wait for Instantly, which can be slow. The second time sends the news about replies.
+    const done = await Promise.allSettled([purgeOld(), flush(), syncCold()]);
     await flush();
+    const failed = done.find((d) => d.status === 'rejected');
+    if (failed) throw failed.reason;
     return Response.json({ ok: true, emailsFailing: await mailFailing() });
   } catch (error) {
     return serverError(error);

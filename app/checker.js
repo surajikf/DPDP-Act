@@ -646,12 +646,13 @@ function LockIcon({ big }) {
 
 // The biggest risks in full, the rest blurred behind a lock. Opening the lock shows the form
 // and our phone and email. Once the form is sent, the lock turns into "with our team".
+// Neutral on purpose: it stands in the page before we know anything, so it must be true for every website.
 const TEASER_ROWS = [
-  ['Consent can be withdrawn as easily as given', 'fail', 'We could not find a simple way for visitors to withdraw consent on the site.'],
-  ['Names a Grievance Officer with contact details', 'fail', 'No grievance contact was found in the privacy notice or footer pages.'],
-  ['Tells people how to complain to the Data Protection Board', 'review', 'The notice does not explain how a complaint can be raised with the Board.'],
-  ['States how long personal data is kept', 'fail', 'We found no retention period for enquiry or contact form data on the site.'],
-  ['Lists the purposes data is collected for', 'review', 'Purposes are described only in general terms on the pages we checked.'],
+  ['The next point from your full audit', 'fail', 'Our team explains each point of your audit in plain words on a call.'],
+  ['One more point from your full audit, in plain words', 'fail', 'For each point you get what it means and what to change.'],
+  ['What to do first, and what can wait until later', 'review', 'Your plan puts the most important changes at the top.'],
+  ['Who can make each change', 'review', 'Some changes are for your web team, and others are for your legal adviser.'],
+  ['How to be ready before the law applies', 'review', 'Your plan shows the steps in order, with time for each one.'],
 ];
 
 function Teaser({ summary, onOpen, sent }) {
@@ -672,12 +673,12 @@ function Teaser({ summary, onOpen, sent }) {
           {TEASER_ROWS.slice(0, rows).map((row, i) => (
             <li key={row[0]} className={`finding ${row[1]}`} style={{ filter: `blur(${4.5 + i}px)` }}>
               <div className="finding-head">
-                <span className={`tag ${row[1]}`}>{LABEL[row[1]]}</span>
+                <span className={`tag ${row[1]}`}>Point</span>
                 <strong>{row[0]}</strong>
-                {row[1] === 'fail' && <span className="penalty-badge">Fine up to ₹50 crore</span>}
+                {row[1] === 'fail' && <span className="penalty-badge">In your full audit</span>}
               </div>
               <p>{row[2]}</p>
-              <p className="meta">Law: DPDP Act, Section 6</p>
+              <p className="meta">Law: DPDP Act, 2023</p>
             </li>
           ))}
         </ul>

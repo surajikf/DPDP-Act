@@ -24,9 +24,9 @@ export async function POST(request) {
   try { body = await readJson(request); } catch { return fail('Invalid request'); }
   if (body.authorised !== true) return fail('Confirm that you are allowed to check this website');
   const perHour = Number(process.env.SCANS_PER_HOUR) || 5;
-  if (!await allow(`scan:${clientIp(request)}`, perHour, 3_600_000) || !await allow('scan:all', Math.max(60, perHour), 3_600_000)) {
-    return fail('Too many checks. Please try again in an hour.', 429);
-  }
+  if (!await allow(`scan:${clientIp(request)}`, perHour, 3_600_000)) return fail('Too many checks. Please try again in an hour.', 429);
+  // For everyone together, so that misuse cannot run up a large bill. A busy hour stays well below it.
+  if (!await allow('scan:all', Math.max(Number(process.env.SCANS_PER_HOUR_ALL) || 200, perHour), 3_600_000)) return fail('Many people are using the checker right now. Please try again in a few minutes.', 429);
   if (busy()) return fail('The checker is busy. Please try again in a minute.', 429);
 
   // Streams progress as one JSON object per line, ending with the result or an error.

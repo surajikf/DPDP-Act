@@ -92,6 +92,38 @@ test('services and statuses are understood', () => {
   assert.equal(statusFrom(0, 'met'), 'met', 'an unknown number changes nothing');
 });
 
+test('someone who says no is never shown as a lead who wants a call', async () => {
+  const { mayCall, wantIn, wantOf } = await import('../lib/cold.js');
+  const cases = {
+    stop: ['Please do not call me again', 'Not interested, please remove me', 'Remove us from your mailing list.', 'Unsubscribe', 'Don’t contact me again', 'Stop emailing me', 'Please stop calling', 'Do not call or email me', 'Never call this number again.', 'Do not send me any more emails', 'Please don\'t mail us.', 'STOP these emails', 'Do not call me. Remove me from your email list'],
+    write: ['Please do not call me, email me the details', "Don't call. Just send your proposal by email", 'No calls please, whatsapp only', 'Email only please'],
+    no: ['Not interested', 'We are not interested at the moment, thanks', 'No thanks', 'No, thank you.', 'We do not need this service', 'No requirement as of now', "We don't have any requirement"],
+    call: ["Don't call before 5 pm, call me after that", "I can't talk now, please call tomorrow", "Don't hesitate to call me", "Why don't you call me tomorrow", 'Do not email, call me on 90000 00001', 'Please call me, not interested in long emails but a talk is fine', 'Kindly call, I could not open your link'],
+    price: ['Not interested in SEO, but please share the price of a website', "We don't need a website but send a quote for ads"],
+    details: ["Don't send a brochure, send ideas for our website", 'If you are not interested in small projects, tell me. Else share details', 'I will remove my old site, share your ideas'],
+    other: ['I am not looking for too much AI, as it kills the natural look', 'I cannot call you today', 'Yes'],
+  };
+  for (const [want, list] of Object.entries(cases)) for (const said of list) assert.equal(wantOf(said), want, said);
+  assert.deepEqual(['stop', 'write', 'no', 'call', 'price'].map((want) => mayCall({ want })), [false, false, false, true, true]);
+  const said = "I can't call today, please call me tomorrow";
+  assert.equal(wantIn('call', said).index, said.indexOf('please call'), 'the words we mark are the ones they mean');
+});
+
+test('someone who asked us to stop is not called and not announced as a new reply', async () => {
+  const { leadPage, leadsPage } = await import('../lib/cold-view.js');
+  const lead = (reply_text, want, rank = 100) => ({ email: 'a@stop.test', name: 'Asha Rao', company: 'Stop Co', phone: '+91 90000 00001', status: 'new', service: 'Website', campaign: '', role: '', mailbox: '', host: '', research: '', next_call: '', replied: new Date().toISOString(), reply_text, want, next: { rank, why: 'Waiting for our reply' } });
+  const ctx = { user: 'Test', counts: {}, owner: false };
+  const list = (l) => leadsPage({ leads: l, state: {}, on: true, query: new URLSearchParams('view=cold'), ctx });
+  const page = (l) => leadPage({ lead: l, talk: { mails: [] }, notes: [], owners: [], ctx });
+  const stop = lead('Please do not call me again', 'stop');
+  assert.match(list([stop]), /Asha Rao[\s\S]*Asked us to stop/);
+  assert.doesNotMatch(list([stop]), /href="tel:\+?919000000001/);
+  assert.match(page(stop), /1\. Do not contact Asha again/);
+  assert.match(page(lead('Do not call, email me', 'write', 65)), /1\. Email Asha[\s\S]*Do not call them/);
+  assert.match(page(lead('Please call me', 'call')), /1\. Call Asha/);
+  assert.doesNotMatch(list([stop]), /class="next/, 'the list starts right under the title');
+});
+
 test('what they want is read from their own words, not from the signature', async () => {
   const { wantOf } = await import('../lib/cold.js');
   const cases = { 'Please call me after 4 pm': 'call', 'Let schedule call on Friday': 'call', 'Share your contact number': 'number', 'Kindly send the cost proposal': 'price', 'INFORM CHARGES': 'price',
@@ -114,7 +146,7 @@ test('positive leads are copied with their reply and phone number', async () => 
   const page = await open('?view=cold');
   assert.match(page, /Ravi Shah/);
   assert.match(page, /<mark>Yes, call<\/mark> me &lt;script&gt;/);
-  assert.match(page, /Call Ravi Shah first[\s\S]*Call Ravi</, 'someone who asks for a call is called');
+  assert.match(page, /data-calls|href="tel:\+?919876543210/, 'someone who asks for a call is called');
   assert.doesNotMatch(page, /gone@no\.test/);
   const everyone = await open('?view=cold&show=every');
   assert.ok(everyone.indexOf('Ravi Shah') < everyone.indexOf('Mina Shah'));
@@ -375,6 +407,12 @@ test('a notice from Instantly brings the reply in and tells the sales team once'
     await settle();
     assert.equal(sent.length, 2);
     assert.match(sent[1].text, /Are you there/);
+
+    // They ask us to stop: "answer them today" would be wrong advice.
+    fake.mails.push({ id: 'n2b', lead: EMAIL, ue_type: 2, timestamp_email: new Date().toISOString(), from_address_email: EMAIL, body: { text: 'Please do not contact me again.' } });
+    await notice({ event_type: 'reply_received', lead_email: EMAIL });
+    await settle();
+    assert.equal(sent.length, 2);
 
     // Already answered: nobody needs an alert.
     fake.mails.push({ id: 'n3', lead: EMAIL, ue_type: 2, timestamp_email: new Date(Date.now() + 1).toISOString(), from_address_email: EMAIL, body: { text: 'Ok' } },
