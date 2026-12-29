@@ -306,7 +306,7 @@ function History({ summary }) {
               <span className="history-when">{whenText(h.created)}</span>
               <GradeChip grade={gradeLetter(h.score)} score={h.score} />
               <span className={`history-change ${change > 0 ? 'up' : change < 0 ? 'down' : ''}`}>{change === null ? 'First check' : change === 0 ? 'No change' : `${change > 0 ? '+' : ''}${change}`}</span>
-              {current ? <span className="history-now">This check</span> : <button type="button" className="button ghost small" onClick={() => view(h.id)}>View</button>}
+              {current ? <span className="history-now">This check</span> : <button type="button" className="button small" onClick={() => view(h.id)}>View</button>}
             </li>
           );
         })}
@@ -539,7 +539,7 @@ function Share({ summary }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="button ghost small share" aria-haspopup="dialog" onClick={() => setOpen(true)}>Share</button>
+      <button type="button" className="button small share" aria-haspopup="dialog" onClick={() => setOpen(true)}>Share</button>
       {open && <SharePopup summary={summary} onClose={() => setOpen(false)} />}
     </>
   );
@@ -569,7 +569,7 @@ function SharePopup({ summary, onClose }) {
         <input ref={field} readOnly value={link} aria-label="Link to this result" onFocus={(e) => e.target.select()} />
         <div className="share-actions">
           <button type="button" onClick={copy}><span role="status">{copied ? 'Link copied' : 'Copy link'}</span></button>
-          <a className="button ghost" href={`https://wa.me/?text=${encodeURIComponent(`DPDP score for ${host}: ${summary.score} out of 100\n${link}`)}`} target="_blank" rel="noopener noreferrer">WhatsApp</a>
+          <a className="button" href={`https://wa.me/?text=${encodeURIComponent(`DPDP score for ${host}: ${summary.score} out of 100\n${link}`)}`} target="_blank" rel="noopener noreferrer">WhatsApp</a>
         </div>
         <button type="button" className="modal-close" onClick={onClose} aria-label="Close">×</button>
       </div>
@@ -589,11 +589,11 @@ function Summary({ summary, past = false }) {
 
   return (
     <section className={past ? 'result past' : 'card result reveal'}>
+      {!past && <Share key={summary.id} summary={summary} />}
       <div className="result-top">
         <Gauge score={summary.score} grade={summary.grade} />
         <div>
           <p className="muted small">{host} · {summary.checks} checks{summary.durationSec ? ` in ${summary.durationSec}s` : ''}</p>
-          {!past && <Share key={summary.id} summary={summary} />}
           <h2>{summary.title || GRADE_TEXT[summary.grade]} <span className={`risk-badge risk-${summary.risk.toLowerCase()}`}>{summary.risk} risk</span></h2>
           {summary.verdict && <p className="verdict">{summary.verdict}</p>}
           <div className="tally">
@@ -795,11 +795,11 @@ function Received({ lead, summary, company, email, phone }) {
             <p><b>Need it soon?</b> {hurry === 'failed' ? 'We could not send that just now. Please call us instead.' : 'Tell our team, or talk to us now.'}</p>
             <div className="talk-actions">
               <button type="button" disabled={hurry === 'busy'} onClick={hurryUp}>{hurry === 'busy' ? 'Sending…' : 'I need this soon'}</button>
-              <a className="button ghost" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>Call {phone}</a>
+              <a className="button" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>Call {phone}</a>
             </div>
           </>
         )}
-        {hurry === 'done' && <div className="talk-actions"><a className="button ghost" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>Call {phone}</a></div>}
+        {hurry === 'done' && <div className="talk-actions"><a className="button" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>Call {phone}</a></div>}
       </div>
       <p className="small muted received-foot">Typed something wrong? Write to <a href={`mailto:${email}?subject=${encodeURIComponent(`DPDP audit for ${host}`)}`}>{email}</a> and the {company} team will correct it.</p>
     </section>
@@ -1074,7 +1074,7 @@ export default function Checker({ company, email, phone, emails = false, site = 
             <p>Prefer to talk to our DPDP team now?</p>
             <div className="talk-actions">
               <a className="button" href={`tel:${phone.replace(/[^\d+]/g, '')}`}>Call {phone}</a>
-              <a className="button ghost" href={`mailto:${email}?subject=${encodeURIComponent(`DPDP check for ${summary.url}`)}`}>Email {email}</a>
+              <a className="button" href={`mailto:${email}?subject=${encodeURIComponent(`DPDP check for ${summary.url}`)}`}>Email {email}</a>
             </div>
           </div>
         </form>
