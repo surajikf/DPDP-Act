@@ -1,4 +1,4 @@
-// "Add a website" in the admin: only the address is needed, and it gets the same check as on the public page.
+// "Audit a website" in the admin: only the address is needed, and it gets the same check as on the public page.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import dns from 'node:dns';
@@ -44,6 +44,7 @@ const SAMPLE = 'http://sample.test:4024/';
 test('only the website is marked as needed', async () => {
   const form = (await see('?view=add')).match(/<form method="post"[^>]*class="panel[\s\S]*?<\/form>/)[0];
   assert.match(form, /Website <span class="must" aria-hidden="true">\*<\/span>/);
+  assert.match(form, />Audit website<\/button>/);
   assert.deepEqual([...form.matchAll(/<input[^>]*\brequired\b[^>]*>/g)].map(([i]) => i.match(/name="(\w+)"/)[1]), ['host']);
   for (const name of ['Name', 'Role', 'Phone', 'Email']) assert.ok(form.includes(`${name} (optional)`), name);
 });
