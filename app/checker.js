@@ -2,8 +2,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { withBase } from '../lib/base.js';
+import { CHECK_PATH, withBase } from '../lib/base.js';
 import { CONSENT } from '../lib/consent.js';
+import { resultPath } from '../lib/share.js';
 const LABEL = { pass: 'Good', fail: 'Fix', review: 'Check', na: 'Not needed', fixed: '✓ Fixed' };
 const STEPS = [
   'Opening your website',
@@ -531,6 +532,52 @@ function Progress({ step, found, started, url }) {
 }
 
 // One glance: grade, three counts, each area as a bar, what we saw, and three facts that matter.
+const siteOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
+
+// One plain button on the score card. The link and the ways to send it are in a pop-up.
+function Share({ summary }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="button ghost small share" aria-haspopup="dialog" onClick={() => setOpen(true)}>Share</button>
+      {open && <SharePopup summary={summary} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function SharePopup({ summary, onClose }) {
+  const dialog = useRef(null);
+  const field = useRef(null);
+  const [copied, setCopied] = useState(false);
+  useDialog(dialog, true, onClose);
+  const host = siteOf(summary.url);
+  const link = `${window.location.origin}${resultPath(summary.id, host)}`;
+
+  async function copy() {
+    field.current.select();
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+    } catch { setCopied(document.execCommand('copy')); } // the link stays selected, so it can be copied by hand
+  }
+
+  return createPortal(
+    <div className="modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal share-popup" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="share-title">
+        <h2 id="share-title">Share this result</h2>
+        <p className="muted">Anyone with this link can see the DPDP score for {host}.</p>
+        <input ref={field} readOnly value={link} aria-label="Link to this result" onFocus={(e) => e.target.select()} />
+        <div className="share-actions">
+          <button type="button" onClick={copy}><span role="status">{copied ? 'Link copied' : 'Copy link'}</span></button>
+          <a className="button ghost" href={`https://wa.me/?text=${encodeURIComponent(`DPDP score for ${host}: ${summary.score} out of 100\n${link}`)}`} target="_blank" rel="noopener noreferrer">WhatsApp</a>
+        </div>
+        <button type="button" className="modal-close" onClick={onClose} aria-label="Close">×</button>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 function Summary({ summary, past = false }) {
   const shown = useShown();
   const { projection, facts, counts } = summary;
@@ -546,6 +593,7 @@ function Summary({ summary, past = false }) {
         <Gauge score={summary.score} grade={summary.grade} />
         <div>
           <p className="muted small">{host} · {summary.checks} checks{summary.durationSec ? ` in ${summary.durationSec}s` : ''}</p>
+          {!past && <Share key={summary.id} summary={summary} />}
           <h2>{summary.title || GRADE_TEXT[summary.grade]} <span className={`risk-badge risk-${summary.risk.toLowerCase()}`}>{summary.risk} risk</span></h2>
           {summary.verdict && <p className="verdict">{summary.verdict}</p>}
           <div className="tally">
@@ -860,7 +908,7 @@ function ReviewForm({ url, reason, seen, company, phone }) {
   );
 }
 
-export default function Checker({ company, email, phone, emails = false, site = '' }) {
+export default function Checker({ company, email, phone, emails = false, site = '', shared = null, problem = '' }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [step, setStep] = useState('');
@@ -875,15 +923,21 @@ export default function Checker({ company, email, phone, emails = false, site = 
   const urlInput = useRef(null);
   const unlockForm = useRef(null);
 
+  // A link to a saved result opens that result. If it is gone, say so above the form.
+  useEffect(() => {
+    if (shared) setSummary(shared);
+    else if (problem) setError(problem);
+  }, [shared, problem]);
+
   // A shared link (/dpdp-check?site=example.in, or /?url=… from an older email) arrives
   // with the address filled in. The visitor still ticks the box and starts the check.
   useEffect(() => {
-    if (!site) return;
+    if (!site || shared || problem) return;
     const form = document.querySelector('form.scan-form');
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (window.innerWidth < 760) form?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' });
     form?.querySelector('input[name=authorised]')?.focus({ preventScroll: true });
-  }, [site]);
+  }, [site, shared, problem]);
 
   // Take the visitor to what just changed: the live audit, the result, the confirmation or an error.
   useEffect(() => {
@@ -911,11 +965,15 @@ export default function Checker({ company, email, phone, emails = false, site = 
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     setBusy('scan'); setError(''); setReview(null); setGate(false); setCodeFor(''); setSummary(null); setReport(null); setFound([]); setStep(STEPS[0]); setStarted(Date.now()); setTarget(String(form.get('url') || ''));
+    // The address in the browser belongs to the result on the page: clear the old one, then set the new one.
+    if (new URLSearchParams(window.location.search).has('report')) window.history.replaceState(null, '', CHECK_PATH);
     try {
-      setSummary(await streamScan(
+      const done = await streamScan(
         { url: form.get('url'), authorised: form.get('authorised') === 'on' },
         (e) => (e.type === 'step' ? setStep(e.text) : setFound((list) => [...list, { text: e.text, tone: e.tone || 'info' }])),
-      ));
+      );
+      setSummary(done);
+      window.history.replaceState(null, '', resultPath(done.id, siteOf(done.url)));
     } catch (e) {
       setError(messageFor(e));
       if (e?.review) setReview({ url: String(form.get('url') || ''), reason: e.reason || '', seen: e.seen, when: Date.now() });

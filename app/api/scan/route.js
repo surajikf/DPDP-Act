@@ -4,15 +4,17 @@ import { getScan } from '../../../lib/db.js';
 import { summary } from './summary.js';
 import { publicMessage, reasonOf } from '../../../lib/errors.js';
 import { allow, clientIp, fail, readJson } from '../../../lib/http.js';
+import { scanId } from '../../../lib/share.js';
 
 export const runtime = 'nodejs';
 export const maxDuration = 200;
 
 // The free summary of a saved check, for a page whose progress stream dropped after
-// the 'saved' event. The id is a long random value only that browser was sent.
+// the 'saved' event, and for an earlier check in the history. No sign-in: the same summary
+// opens for anyone who was given its link (see lib/share.js), so it must stay the free one.
 export async function GET(request) {
-  const id = request.nextUrl.searchParams.get('id') || '';
-  if (!/^[\w-]{20,64}$/.test(id)) return fail('Invalid request');
+  const id = scanId(request.nextUrl.searchParams.get('id'));
+  if (!id) return fail('Invalid request');
   let result;
   try { result = await getScan(id); } catch { return fail('We could not load your check just now. Please try again in a minute.', 503); }
   if (!result) return fail('That check was not found. Please run it again.', 404);
