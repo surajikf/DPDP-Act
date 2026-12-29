@@ -1,8 +1,6 @@
-import { googleDoneCookie, googleFinish, googleOn, googleStart, owners } from '../../../../lib/admin-auth.js';
+import { googleDoneCookie, googleFinish, googleOn, googleStart } from '../../../../lib/admin-auth.js';
 import { withBase } from '../../../../lib/base.js';
 import { allow, clientIp } from '../../../../lib/http.js';
-import { later } from '../../../../lib/after.js';
-import { queueEmail } from '../../../../lib/send.js';
 import { loginPage } from '../../../../lib/admin-view.js';
 
 export const runtime = 'nodejs';
@@ -28,8 +26,6 @@ export async function GET(request) {
   }
   try {
     const result = await googleFinish(request);
-    // Tell the first owner in ADMIN_EMAILS, once for each person.
-    if (result.asked && owners()[0]) later(() => queueEmail('access', result.asked, { to: owners()[0], hours: 72 }));
     if (result.note) return refuse('', result.next, 200, result.note);
     return result.cookie ? go(withBase(result.next), result.cookie, googleDoneCookie(request)) : refuse(result.error, result.next);
   } catch (error) {

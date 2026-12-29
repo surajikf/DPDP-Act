@@ -100,7 +100,8 @@ test('one card replaces the old messages, filled in for the person', async () =>
   assert.equal(html.match(/>Summary PDF</g).length, 1, 'in Summary');
   assert.equal(html.match(/>Detailed PDF</g).length, 1, 'in Detailed');
   assert.match(html, /https:\/\/wa\.me\/919000000001\?text=Hello%20Asha/);
-  assert.match(html, /id="whatsapp"[\s\S]*name="from" type="tel" value="\+\d[\s\S]*name="to" type="tel" value="[^"]*90000 ?00001"[\s\S]*data-send href="https:\/\/wa\.me\/919000000001[\s\S]*Send WhatsApp/);
+  assert.match(html, /id="whatsapp"[\s\S]*name="to" type="tel" value="[^"]*90000 ?00001"[\s\S]*data-send href="https:\/\/wa\.me\/919000000001[\s\S]*Send WhatsApp/);
+  assert.doesNotMatch(html, /name="from"/, 'WhatsApp uses the number that is signed in');
   assert.doesNotMatch(html, /Change the words for everyone/, 'only an owner can');
   assert.match(html, /href="mailto:asha@shop\.example\?subject=/);
   assert.doesNotMatch(html, /Which email|Where to begin|1\. Report ready/, 'one email, no choice of versions');
@@ -249,8 +250,8 @@ test('owners change the WhatsApp message too, and it is filled in every time', a
   assert.match(say({ person: { ...person, name: 'Front desk' } }), /^Hi, Priya Rao here/);
 
   const list = await see('?view=settings', owner);
-  assert.match(list, /<h2>WhatsApp messages<\/h2>[\s\S]*edit=whatsapp"[\s\S]*Changed [\s\S]*edit=whatsapp-checked"/);
-  assert.doesNotMatch(await see('?view=settings&of=emails', owner), /WhatsApp messages/);
+  assert.match(list, /<h2>WhatsApp templates<\/h2>[\s\S]*edit=whatsapp"[\s\S]*Changed [\s\S]*edit=whatsapp-checked"/);
+  assert.doesNotMatch(await see('?view=settings&of=emails', owner), /WhatsApp templates/);
   const page = await see('?view=settings&edit=whatsapp', owner);
   assert.match(page, /\{results\}[\s\S]*Use our original words/);
   assert.doesNotMatch(page, /name="subject"|data-subject/);

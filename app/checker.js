@@ -800,8 +800,7 @@ function ReviewForm({ url, reason, seen, company, phone }) {
         consent: form.get('consent') === 'on', marketing: form.get('marketing') === 'on',
       }, { signal: AbortSignal.timeout(30_000) });
       if (!response.ok) throw await failure(response);
-      const data = await response.json();
-      setSent({ email: String(form.get('email')), emailed: data.emailed });
+      setSent(true);
     } catch (e) {
       setError(messageFor(e));
     }
@@ -812,7 +811,7 @@ function ReviewForm({ url, reason, seen, company, phone }) {
     return (
       <section className="card review review-done" role="status">
         <h2>Thank you. We will review {host} by hand.</h2>
-        <p>One of our DPDP specialists will look at your website and get back to you{sent.emailed ? <>. We have also sent a confirmation to <b>{sent.email}</b></> : ''}.</p>
+        <p>One of our DPDP specialists will look at your website and get back to you.</p>
         <p className="muted">In a hurry? Call us on <a href={`tel:${phone.replace(/[^\d+]/g, '')}`}>{phone}</a>.</p>
       </section>
     );
@@ -876,7 +875,7 @@ export default function Checker({ company, email, phone, emails = false, site = 
   const urlInput = useRef(null);
   const unlockForm = useRef(null);
 
-  // A shared link (/dpdp-check?site=example.in, or /?url=… from the recheck email) arrives
+  // A shared link (/dpdp-check?site=example.in, or /?url=… from an older email) arrives
   // with the address filled in. The visitor still ticks the box and starts the check.
   useEffect(() => {
     if (!site) return;

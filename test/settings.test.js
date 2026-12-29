@@ -16,7 +16,7 @@ const google = await import('../app/api/auth/google/route.js');
 const db = await import('../lib/db.js');
 const { lock, settings, unlock } = await import('../lib/settings.js');
 const { flush, mailOn, queueEmail } = await import('../lib/send.js');
-const { afterReview } = await import('../lib/followup.js');
+const { afterReport } = await import('../lib/followup.js');
 const box = await startMailbox(4031, { user: 'sales@ikf.test', password: 'right pass' });
 after(() => box.close());
 
@@ -44,17 +44,18 @@ const mailbox = { kind: 'settings-sender', of: 'dpdp', method: 'smtp', address: 
 test('only owners see and change the settings', async () => {
   assert.equal((await see('?view=settings', member)).status, 403);
   assert.doesNotMatch(await (await see('', member)).text(), /view=settings/);
-  for (const kind of ['settings-mail', 'settings-sender', 'settings-people', 'settings-test', 'settings-preview', 'settings-original', 'settings-switch']) assert.equal((await send({ ...mailbox, kind, id: 'review' }, member)).status, 403, kind);
+  for (const kind of ['settings-mail', 'settings-sender', 'settings-people', 'settings-test', 'settings-preview', 'settings-original', 'settings-switch']) assert.equal((await send({ ...mailbox, kind, id: 'received' }, member)).status, 403, kind);
   assert.deepEqual(await settings({ fresh: true }), {});
 });
 
 test('each part of the app has its own page with its own emails', async () => {
   const dpdp = await (await see('?view=settings')).text();
-  assert.match(dpdp, /Emails are off[\s\S]*New enquiry[\s\S]*We will review your website[\s\S]*Check your website again[\s\S]*New data request/);
+  assert.match(dpdp, /Emails are off[\s\S]*New enquiry[\s\S]*We have received your enquiry[\s\S]*New data request/);
+  assert.doesNotMatch(dpdp, /We will review your website|Check your website again|Someone asks to use the admin/);
   assert.doesNotMatch(dpdp, /New reply|Report code/, 'no cold emails, and no code while codes are off');
   const cold = await (await see('?view=settings&of=emails')).text();
   assert.match(cold, /Not connected[\s\S]*New reply/);
-  assert.doesNotMatch(cold, /We will review your website/);
+  assert.doesNotMatch(cold, /We have received your enquiry/);
 });
 
 test('a mailbox is saved only when signing in to it works, and its password stays locked', async () => {
@@ -109,62 +110,62 @@ test('emails go out from the mailbox, with the words and to the people that were
   assert.equal((await settings({ fresh: true }))['people:dpdp'].replyTo, 'one@ikf.test, two@ikf.test');
   assert.match(await (await send({ kind: 'settings-people', of: 'dpdp', replyTo: 'one@ikf.test, oops' })).text(), /oops is not a valid email address/);
   await send({ kind: 'settings-people', of: 'dpdp', alertTo: 'a@ikf.test, b@ikf.test', replyTo: 'answers@ikf.test' });
-  const saved = await send({ kind: 'settings-mail', id: 'review', on: '1', subject: 'Hello {name}', title: 'About {website}', body: 'Dear {name},\r\n\r\nWe look at *{website}* today.' });
-  assert.equal(saved.headers.get('location'), '/admin?view=settings&edit=review&ok=settings');
+  const saved = await send({ kind: 'settings-mail', id: 'received', on: '1', subject: 'Hello {name}', title: 'About {website}', body: 'Dear {name},\r\n\r\nWe look at *{website}* today.' });
+  assert.equal(saved.headers.get('location'), '/admin?view=settings&edit=received&ok=settings');
   box.received.length = 0;
-  await afterReview({ id: 5, name: '<b>Ravi</b> {website}', email: 'ravi@shop.test', url: 'https://www.shop.test', reason: 'blocked', score: null, result: {}, created: new Date().toISOString() });
+  await afterReport({ id: 5, name: '<b>Ravi</b> {website}', email: 'ravi@shop.test', phone: '', url: 'https://www.shop.test', score: 40, result: { score: 40, grade: 'D', findings: [] }, created: new Date().toISOString() });
   await flush();
   const [visitor, sales] = [box.received.find((m) => m.to[0] === 'ravi@shop.test'), box.received.find((m) => m.to.length === 2)];
   assert.match(visitor.raw, /From: IKF <sales@ikf.test>/);
   assert.match(visitor.raw, /Reply-To: answers@ikf.test\r?\n/);
   assert.match(visitor.raw, /Reply-To: answers@ikf.test/);
   assert.match(visitor.raw, /We look at <b>shop.test<\/b> today/);
-  assert.match(visitor.raw, /&lt;b&gt;Ravi/, 'what people type cannot become part of the design');
+  assert.match(sales.raw, /&lt;b&gt;Ravi/, 'what people type cannot become part of the design');
   assert.deepEqual(sales.to, ['a@ikf.test', 'b@ikf.test']);
 });
 
 test('a word the app does not know is refused, and what was typed stays', async () => {
-  const response = await send({ kind: 'settings-mail', id: 'review', on: '1', subject: 'Hi {nmae}', title: 'x', body: 'My own words' });
+  const response = await send({ kind: 'settings-mail', id: 'received', on: '1', subject: 'Hi {nmae}', title: 'x', body: 'My own words' });
   assert.equal(response.status, 422);
-  assert.match(await response.text(), /We do not know \{nmae\} in this email\. You can use \{name\}, \{website\}\.[\s\S]*My own words/);
+  assert.match(await response.text(), /We do not know \{nmae\} in this email\. You can use \{name\}, \{website\}, [^.]*\.[\s\S]*My own words/);
   assert.equal((await send({ kind: 'settings-mail', id: 'constructor', subject: 'x', title: 'x', body: 'x' })).status, 404);
 });
 
 test('an email that is switched off is not sent, also when it already waits', async () => {
-  await queueEmail('recheck', { name: 'Ravi', url: 'https://shop.test', result: { score: 40, grade: 'D' } }, { to: 'ravi@shop.test', sendAt: new Date(Date.now() - 1000).toISOString() });
-  await send({ kind: 'settings-mail', id: 'recheck', subject: 'x', title: 'x', body: 'x' });
+  await queueEmail('received', { name: 'Ravi', url: 'https://shop.test', result: { score: 40, findings: [] } }, { to: 'ravi@shop.test', sendAt: new Date(Date.now() - 1000).toISOString() });
+  await send({ kind: 'settings-mail', id: 'received', subject: 'x', title: 'x', body: 'x' });
   box.received.length = 0;
   await flush();
-  await queueEmail('recheck', { name: 'Ravi', url: 'https://shop.test', result: {} }, { to: 'ravi@shop.test' });
+  await queueEmail('received', { name: 'Ravi', url: 'https://shop.test', result: {} }, { to: 'ravi@shop.test' });
   await flush();
   assert.equal(box.received.length, 0);
-  await send({ kind: 'settings-original', id: 'recheck' });
+  await send({ kind: 'settings-original', id: 'received' });
   const all = await settings({ fresh: true });
-  assert.deepEqual([all['mail:recheck'].on, all['mail:recheck'].subject], [false, undefined], 'the words go back, the switch stays');
+  assert.deepEqual([all['mail:received'].on, all['mail:received'].subject], [false, undefined], 'the words go back, the switch stays');
   await send({ kind: 'settings-mail', id: 'request', subject: 'x', title: 'x', body: 'x' });
   assert.equal((await settings({ fresh: true }))['mail:request'].on, false, 'every email can be switched off');
 });
 
 test('the switch in the list keeps the words, and the list shows it for every email', async () => {
-  await send({ kind: 'settings-mail', id: 'review', on: '1', subject: 'Hello {name}', title: 'Mine', body: 'Mine' });
-  await send({ kind: 'settings-switch', id: 'review', on: '0' });
-  let saved = (await settings({ fresh: true }))['mail:review'];
+  await send({ kind: 'settings-mail', id: 'received', on: '1', subject: 'Hello {name}', title: 'Mine', body: 'Mine' });
+  await send({ kind: 'settings-switch', id: 'received', on: '0' });
+  let saved = (await settings({ fresh: true }))['mail:received'];
   assert.deepEqual([saved.on, saved.title], [false, 'Mine']);
   const page = await (await see('?view=settings')).text();
-  assert.equal(page.split('role="switch"').length - 1, 6);
-  assert.match(page, /aria-checked="false" aria-label="We will review your website"/);
+  assert.equal(page.split('role="switch"').length - 1, 3);
+  assert.match(page, /aria-checked="false" aria-label="We have received your enquiry"/);
   assert.match(page, /Nobody gets an email about new enquiries/, 'says what stops before it stops');
-  await send({ kind: 'settings-switch', id: 'review', on: '1' });
-  saved = (await settings({ fresh: true }))['mail:review'];
+  await send({ kind: 'settings-switch', id: 'received', on: '1' });
+  saved = (await settings({ fresh: true }))['mail:received'];
   assert.deepEqual([saved.on, saved.title], [true, 'Mine']);
 });
 
 test('a test email goes only to the person who asks', async () => {
   box.received.length = 0;
   assert.equal((await send({ kind: 'settings-test', of: 'dpdp', to: 'someone@else.test' })).headers.get('location'), '/admin?view=settings&ok=tested');
-  assert.equal((await send({ kind: 'settings-test', id: 'review' })).status, 303);
+  assert.equal((await send({ kind: 'settings-test', id: 'received' })).status, 303);
   assert.deepEqual(box.received.map((m) => m.to), [['owner@ikf.test'], ['owner@ikf.test']]);
-  assert.match(box.received[1].raw, /Subject: Hello Asha Kulkarni/);
+  assert.match(box.received[1].raw, /Subject: Hello Asha\r?\n/);
 });
 
 test('the example follows what is typed and saves nothing', async () => {
@@ -189,8 +190,8 @@ test('cold email alerts use the same account until they get their own', async ()
 });
 
 // From the real action to the inbox, for every email in the list on the Settings page.
-test('every email on the Settings page really follows what was saved there', async (t) => {
-  const routes = Object.fromEntries(await Promise.all(['lead', 'review', 'data-request'].map(async (n) => [n, await import(`../app/api/${n}/route.js`)])));
+test('every email on the Settings page really follows what was saved there', async () => {
+  const routes = Object.fromEntries(await Promise.all(['lead', 'data-request'].map(async (n) => [n, await import(`../app/api/${n}/route.js`)])));
   const visit = async (route, body) => {
     const response = await routes[route].POST(new Request(`http://x.test/api/${route}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', host: 'x.test', origin: 'http://x.test' } }));
     assert.equal(response.status, 200, `${route}: ${await response.clone().text()}`);
@@ -206,32 +207,20 @@ test('every email on the Settings page really follows what was saved there', asy
     }
     return null;
   };
-  let guest = 0;
   const actions = {
     alert: [() => visit('lead', { ...person, marketing: false, scanId }), ['a@ikf.test', 'b@ikf.test']],
     received: [() => visit('lead', { ...person, marketing: false, scanId }), ['tara@shop.test']],
-    review: [() => visit('review', { ...person, url: 'https://shop.test' }), ['tara@shop.test']],
     request: [() => visit('data-request', { email: 'tara@shop.test', type: 'erase', message: 'x' }), ['owner@ikf.test']],
-    access: [() => signIn(`guest${guest += 1}@else.test`), ['owner@ikf.test']],
-    recheck: [async () => {
-      const waiting = await db.mailScheduled();
-      await visit('lead', { ...person, scanId });
-      for (let i = 0; i < 40 && await db.mailScheduled() === waiting && (await settings())['mail:recheck'].on; i += 1) await new Promise((done) => setTimeout(done, 25));
-      assert.ok(!box.received.some((m) => m.raw.includes('Subject: Changed recheck')), 'not before the 30 days');
-      t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 30 * 86_400_000 + 3_600_000 });
-    }, ['tara@shop.test']],
   };
   for (const [id, [act, to]] of Object.entries(actions)) {
     await send({ kind: 'settings-mail', id, on: '1', subject: `Changed ${id}`, title: 'x', body: 'x' });
     box.received.length = 0;
     await act();
     assert.deepEqual(await arrived(`Changed ${id}`), to, `${id} arrives with the new words`);
-    t.mock.timers.reset();
     assert.equal((await send({ kind: 'settings-switch', id, on: '0' })).headers.get('location'), '/admin?view=settings&ok=stopped');
     box.received.length = 0;
     await act();
     await new Promise((done) => setTimeout(done, 100));
     assert.ok(!box.received.some((m) => m.raw.includes(`Subject: Changed ${id}`)) && !(await arrived(`Changed ${id}`)), `${id} stays away when it is off`);
-    t.mock.timers.reset();
   }
 });

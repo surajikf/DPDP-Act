@@ -442,7 +442,7 @@ test('new people wait until an owner approves them', async () => {
   assert.equal((await post({ kind: 'team-approve', email: 'nobody@gmail.test' })).status, 404);
 });
 
-test('the owner gets one email when someone new asks for access', async () => {
+test('someone new who asks for access waits on the Team page, without an email', async () => {
   Object.assign(process.env, { MAIL_WEBHOOK_URL: 'https://mail.test/', MAIL_SECRET: 's' });
   try {
     const { flush } = await import('../lib/send.js');
@@ -451,13 +451,8 @@ test('the owner gets one email when someone new asks for access', async () => {
     await tryAs(zoya, { headers });
     await new Promise((done) => setTimeout(done, 100));
     await flush();
-    await tryAs(zoya, { headers }); // a second try does not send another
-    await new Promise((done) => setTimeout(done, 100));
-    await flush();
-    const mails = sentMail.filter((m) => m.html.includes('zoya@gmail.test'));
-    assert.equal(mails.length, 1);
-    assert.equal(mails[0].to, 'asha@gmail.test', 'the first owner');
-    assert.ok(mails[0].html.includes('Zoya &lt;i&gt;'));
+    assert.equal(sentMail.filter((m) => m.html.includes('zoya@gmail.test')).length, 0);
+    assert.equal(await db.accessOf(zoya.email), 'waiting');
   } finally {
     delete process.env.MAIL_WEBHOOK_URL;
     delete process.env.MAIL_SECRET;

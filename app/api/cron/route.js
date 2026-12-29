@@ -8,8 +8,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-// Backstop for serverless hosts: sends emails that are still queued (retries
-// and the scheduled 30-day recheck emails), copies new leads from Instantly and clears old records. Vercel Cron calls it with
+// Backstop for serverless hosts: sends emails that are still queued, copies new leads from Instantly and clears old records. Vercel Cron calls it with
 // "Authorization: Bearer <CRON_SECRET>". On a normal server the app's own timer does this.
 export async function GET(request) {
   const secret = process.env.CRON_SECRET || '';

@@ -1,6 +1,6 @@
 /**
  * IKF DPDP Compliance Checker: sends the app's emails from the Google account that owns this
- * script (enquiry alerts for the sales team, review confirmations, 30-day recheck invitations
+ * script (enquiry alerts for the sales team, confirmations for visitors
  * and the summary report, which has a PDF attached).
  *
  * Alerts go to the Script Property SALES_ALERT_EMAIL (comma-separated) if set, otherwise to

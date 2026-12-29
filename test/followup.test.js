@@ -44,7 +44,7 @@ const result = {
 };
 const mails = () => received.filter((r) => r.type === 'mail');
 
-test('a hot lead alerts sales, gets a confirmation without the full audit, and a recheck is booked for later', async () => {
+test('a hot lead alerts sales, gets a confirmation without the full audit, and nothing is booked for later', async () => {
   const lead = { id: 1, scanId: 's1', created: result.scannedAt, name: 'Asha', email: 'asha@example.in', phone: '+91 90000 00000', marketing: true, url: result.finalUrl, score: 42, result };
   await afterReport(lead);
   await flush();
@@ -57,17 +57,16 @@ test('a hot lead alerts sales, gets a confirmation without the full audit, and a
   assert.equal(confirmation.subject, 'We have received your DPDP enquiry for example.in');
   assert.match(confirmation.html, /Thank you, Asha\.[\s\S]*on \+91 90000 00000 or by email[\s\S]*>42<[\s\S]*High risk[\s\S]*Your 2 biggest risks[\s\S]*No tracking before consent/);
   assert.ok(!/api\/report|Google Analytics loads first|\bFix:/.test(confirmation.html), 'what we found and the fixes stay with the team');
-  assert.equal(mails().length, 2, 'the recheck email waits 30 days');
-  assert.equal(await db.mailScheduled(), 1);
+  assert.equal(mails().length, 2);
+  assert.equal(await db.mailScheduled(), 0, 'also when they agreed to updates');
 });
 
-test('every enquiry reaches sales, and no recheck is booked without marketing consent', async () => {
+test('every enquiry reaches sales', async () => {
   received.length = 0;
   await afterReport({ id: 2, name: 'Ravi', email: 'ravi@example.in', phone: '', marketing: false, url: result.finalUrl, score: 88, result: { ...result, score: 88, grade: 'A' } });
   await flush();
   assert.deepEqual(mails().map((m) => m.to), ['', 'ravi@example.in']);
   assert.match(mails()[0].subject, /^New enquiry: example\.in · Ravi/);
-  assert.equal(await db.mailScheduled(), 1, 'still only the first lead');
 });
 
 test('pressing "I need this soon" alerts sales', async () => {
@@ -104,8 +103,8 @@ test('a failed check becomes a hot review lead', async () => {
   assert.match(e.gap, /^Check failed/);
   await afterReview(lead);
   await flush();
-  assert.deepEqual(mails().map((m) => m.to), ['k@example.in', '']);
-  assert.match(mails()[0].subject, /We will review down\.example\.in/);
+  assert.deepEqual(mails().map((m) => m.to), [''], 'only sales gets an email');
+  assert.match(mails()[0].html, /Wants a manual review/);
 });
 
 test('a failing email stays queued for a retry', async () => {
@@ -119,13 +118,12 @@ test('a failing email stays queued for a retry', async () => {
 });
 
 test('every email about an enquiry is recorded with what happened to it', async () => {
-  const [alert, confirmation, recheck] = await db.mailsForLead(1);
+  const [alert, confirmation] = await db.mailsForLead(1);
   assert.equal(confirmation.recipient, 'asha@example.in');
   assert.equal(alert.recipient, '', 'the sales team');
   assert.equal(alert.status, 'sent');
   assert.ok(alert.sent_at);
   assert.match(alert.html, /Asha/);
-  assert.equal(recheck.status, 'waiting');
   const [failed] = await db.mailsForLead(5);
   assert.equal(failed.status, 'waiting');
   assert.equal(failed.error, 'Unknown type');
@@ -137,11 +135,23 @@ test('an email that could not be sent in time is marked as not sent', async () =
   assert.equal((await db.mailsForLead(77))[0].status, 'dropped');
 });
 
+test('an email that was removed from the app is not sent, also when it was booked before', async () => {
+  received.length = 0;
+  await db.logMail({ id: 'old-1', leadId: 78, to: 'x@example.in', subject: 'Old', html: '<p>x</p>', sendAt: null });
+  await db.enqueue({ type: 'mail', mailId: 'old-1', to: 'x@example.in', subject: 'Old', html: '<p>x</p>', text: 'x', email: 'recheck' }, 78);
+  await flush();
+  assert.equal(mails().length, 0);
+  assert.equal((await db.mailsForLead(78))[0].status, 'dropped');
+  assert.ok(!(await db.dueMail()).some((row) => row.lead_id === 78));
+});
+
 test('erasing a lead also cancels its unsent emails', async () => {
+  await db.enqueue({ type: 'mail', mailId: 'later-1', to: '', subject: 'Later', html: 'x', text: 'x' }, 1, { sendAt: new Date(Date.now() + 86_400_000).toISOString() });
+  assert.equal(await db.mailScheduled(), 1);
   await db.deleteLead(5);
   await db.deleteLead(1);
   assert.equal(await db.mailFailing(), 0);
-  assert.equal(await db.mailScheduled(), 0, 'scheduled recheck cancelled');
+  assert.equal(await db.mailScheduled(), 0, 'an email booked for later is cancelled');
   assert.equal((await db.mailsForLead(1)).length, 0, 'the copies are erased too');
 });
 

@@ -184,14 +184,10 @@
     });
   });
 
-  // WhatsApp opens with the number and the words as they are now. The From number is only a reminder for the
-  // person who sends, so this browser remembers it.
+  // WhatsApp opens with the number and the words as they are now.
   document.querySelectorAll('[data-chat]').forEach((form) => {
-    const { from, to, text } = form.elements;
-    const FROM = 'whatsapp-from';
+    const { to, text } = form.elements;
     const wrong = form.querySelector('[role=alert]');
-    try { from.value = localStorage.getItem(FROM) || from.value; } catch { /* storage is off */ }
-    from.addEventListener('change', () => { try { if (from.value.trim()) localStorage.setItem(FROM, from.value.trim()); else localStorage.removeItem(FROM); } catch { /* storage is off */ } });
     to.addEventListener('input', () => { wrong.hidden = true; });
     form.addEventListener('submit', (event) => event.preventDefault());
     form.querySelector('[data-send]').addEventListener('click', (event) => {
