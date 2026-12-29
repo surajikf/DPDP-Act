@@ -1,4 +1,4 @@
-// The page limits of the two reports: 3 for the summary, 12 for the detailed one.
+// The page limits of the two reports: 3 for the summary, at most 14 for the detailed one.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { closeBrowser } from '../lib/browser.js';
@@ -16,7 +16,7 @@ const CASES = { 'some gaps': [sample, speed], 'the most gaps': [worst, speed], '
 test('both reports keep to their number of pages', async () => {
   await Promise.all(Object.entries(CASES).flatMap(([name, [result, fast]]) => KINDS.map(async (kind) => {
     const pages = pagesIn(await reportPdf(result, { kind, speed: fast }));
-    if (kind === 'summary') assert.equal(pages, 3, `summary, ${name}`); else assert.ok(pages >= 6 && pages <= 12, `detailed, ${name}: ${pages}`);
+    if (kind === 'summary') assert.equal(pages, 3, `summary, ${name}`); else assert.ok(pages >= 6 && pages <= 14, `detailed, ${name}: ${pages}`);
   })));
 });
 

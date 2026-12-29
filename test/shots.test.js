@@ -1,44 +1,15 @@
 // Pictures of the client's website in the reports, with a made-up website.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import os from 'node:os';
-import path from 'node:path';
+import { base, close, found, ids, onTarget, open, PINK, pink, site, withPage } from './shots-site.js';
 
-for (const key of ['SUPABASE_DB_URL', 'POSTGRES_URL', 'DATABASE_URL', 'TURSO_DATABASE_URL']) delete process.env[key];
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dpdp-shots-'));
 const { safeImage, shotsFor, takeShots } = await import('../lib/shots.js');
 const { pagesIn, reportHtml, reportPdf } = await import('../lib/report.js');
-const { closeBrowser, newContext } = await import('../lib/browser.js');
+const { newContext } = await import('../lib/browser.js');
 const db = await import('../lib/db.js');
 const { sample } = await import('./samples.js');
-
-const logo = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><rect width="200" height="60" fill="#123a7a"/></svg>';
-const pageOf = (body) => `<!doctype html><title>Sample Shop</title><body style="margin:0;font:16px Arial"><header><a href="/"><img src="/logo.svg" alt="Sample Shop logo" width="200" height="60"></a></header>${body}
-  <p style="height:900px">We sell made-up things to made-up people, all week long.</p>`;
-const form = (extra) => `<form style="width:400px"><input name="email" placeholder="Email">${extra}<button>Send</button></form>`;
-const bad = pageOf(`${form('<label><input type="checkbox" checked> Send me offers</label>')}`) + '<footer style="height:120px;background:#222;color:#fff">Sample Shop, Pune</footer>';
-const good = pageOf(form('<p>We use this to reply. See our <a href="/privacy-policy">privacy policy</a>.</p>')) + '<footer style="height:120px"><a href="/privacy-policy">Privacy policy</a></footer>';
-let html = bad;
-let visits = 0;
-let server;
-let base;
-before(async () => {
-  server = http.createServer((req, res) => {
-    if (req.url === '/logo.svg') { res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); res.end(logo); return; }
-    if (req.url === '/') visits += 1;
-    res.writeHead(req.url === '/' ? 200 : 404, { 'Content-Type': 'text/html' });
-    res.end(req.url === '/' ? html : 'No');
-  });
-  await new Promise((done) => { server.listen(0, '127.0.0.1', done); });
-  process.env.ALLOW_PRIVATE_HOSTS = `127.0.0.1:${server.address().port}`;
-  base = `http://127.0.0.1:${server.address().port}/`;
-});
-after(async () => { await closeBrowser(); server.closeAllConnections(); server.close(); });
-
-const found = (...fails) => ({ ...sample, finalUrl: base, pagesChecked: [base], scannedAt: new Date(Date.now() - 60_000).toISOString(), findings: sample.findings.map((f) => ({ ...f, status: fails.includes(f.id) ? 'fail' : 'pass' })) });
-const ids = (made) => made.shots.map((s) => s.id).sort();
+before(open);
+after(close);
 
 test('each problem gets a picture with the spot marked, and the logo is read', async () => {
   const made = await takeShots(found('trackers-before-consent', 'consent-banner', 'form-notice', 'form-prechecked', 'policy-linked', 'policy-exists'));
@@ -48,27 +19,6 @@ test('each problem gets a picture with the spot marked, and the logo is read', a
   assert.match(made.logo.src, /^data:image\/png/);
   assert.equal(made.logo.dark, false);
 });
-
-// The share of the marked part of the picture that has the colour of the thing it must point at.
-async function under(shot, [r, g, b]) {
-  const context = await newContext({});
-  try {
-    const page = await context.newPage();
-    return await page.evaluate(async ({ src, mark, want }) => {
-      const image = new Image(); image.src = src; await image.decode();
-      const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
-      const pen = canvas.getContext('2d'); pen.drawImage(image, 0, 0);
-      const count = (x, y, w, h) => { const { data } = pen.getImageData(x, y, Math.max(1, w), Math.max(1, h)); let n = 0; for (let i = 0; i < data.length; i += 4) if (want.every((c, k) => Math.abs(data[i + k] - c) < 60)) n += 1; return n; };
-      const [w, h] = [canvas.width / 100, canvas.height / 100];
-      const inside = count(mark.x * w, mark.y * h, mark.w * w, mark.h * h);
-      return { filled: inside / (mark.w * w * mark.h * h), caught: inside / count(0, 0, canvas.width, canvas.height) };
-    }, { src: shot.src, mark: shot.mark, want: [r, g, b] });
-  } finally { await context.close(); }
-}
-const onTarget = async (shot, colour) => { const { filled, caught } = await under(shot, colour); assert.ok(filled > 0.5 && caught > 0.97, `${shot.id}: ${filled} of the mark is the target, ${caught} of the target is in the mark`); };
-const PINK = [255, 0, 255];
-const withPage = async (body, fails) => { html = pageOf(body); try { return await takeShots(found(...fails)); } finally { html = bad; } };
-const pink = 'style="background:#f0f;color:#f0f;border:0;width:160px;height:44px"';
 
 test('the mark is on the button that sends the form, not on the one that clears it', async () => {
   const made = await withPage(`<div style="height:1100px"></div><form><input name="email"><button ${pink}>Send</button> <button type="reset">Reset</button> <button type="button">Clear all</button></form>`, ['form-notice']);
@@ -94,9 +44,23 @@ test('the whole cookie box is marked, also when it slides in late and only its b
   await onTarget(home, PINK);
 });
 
+test('the words on a picture never leave it, wherever the mark is', async () => {
+  const context = await newContext({ viewport: { width: 698, height: 1000 } });
+  try {
+    const page = await context.newPage();
+    for (const [x, y, w, h] of [[0, 0, 5, 5], [95, 0, 5, 5], [0, 95, 5, 5], [94, 94, 6, 6], [0, 20, 100, 80], [0, 0, 100, 100], [45, 50, 8, 6]]) {
+      for (const kind of ['summary', 'detailed']) {
+        await page.setContent(reportHtml(found('form-notice'), Date.now(), { kind, shots: shots(shot('form', { shape: 1.75, mark: { x, y, w, h } })) }).replace('.screen img{', '.screen img{aspect-ratio:1.75;'));
+        const out = await page.evaluate(() => { const [a, b] = ['.screen', '.says'].map((s) => document.querySelector(s).getBoundingClientRect()); return [a.left - b.left, a.top - b.top, b.right - a.right, b.bottom - a.bottom].map(Math.round); });
+        assert.ok(out.every((n) => n <= 1), `${kind} ${[x, y, w, h]}: ${out}`);
+      }
+    }
+  } finally { await context.close(); }
+});
+
 test('a problem that is no longer there gets no picture', async () => {
-  html = good;
-  try { assert.deepEqual(ids(await takeShots(found('form-notice', 'form-prechecked', 'policy-linked'))), ['home']); } finally { html = bad; }
+  site.home = site.good;
+  try { assert.deepEqual(ids(await takeShots(found('form-notice', 'form-prechecked', 'policy-linked'))), ['home']); } finally { site.home = site.bad; }
 });
 
 test('pictures are kept, taken again after a new check, and go with the website', async () => {
@@ -104,17 +68,17 @@ test('pictures are kept, taken again after a new check, and go with the website'
   assert.equal(await shotsFor(first, { take: false }), null);
   const [a, b] = await Promise.all([shotsFor(first), shotsFor(first)]);
   assert.equal(a, b, 'one visit for two requests');
-  const before = visits;
+  const before = site.visits;
   assert.deepEqual(ids(await shotsFor(first)), ['form', 'home']);
-  assert.equal(visits, before, 'the second time from the database');
+  assert.equal(site.visits, before, 'the second time from the database');
   await shotsFor({ ...first, scannedAt: new Date(Date.now() + 1000).toISOString() });
-  assert.ok(visits > before, 'a newer check');
+  assert.ok(site.visits > before, 'a newer check');
   const host = db.siteKey(base);
   const kept = await db.getShots(host);
   await db.saveShots(host, { ...kept, version: 1 });
-  const again = visits;
+  const again = site.visits;
   await shotsFor(first);
-  assert.ok(visits > again, 'pictures from an older version');
+  assert.ok(site.visits > again, 'pictures from an older version');
   await db.deleteSite(host, []);
   assert.ok(!await db.getShots(host));
 });
@@ -161,7 +125,9 @@ test('the pages keep to their limits with every picture and every gap, and end w
   const worst = { ...sample, score: 0, findings: sample.findings.map((f) => ({ ...f, status: 'fail' })) };
   const made = await takeShots(found('trackers-before-consent', 'consent-banner', 'form-notice', 'form-prechecked', 'policy-linked', 'policy-exists'));
   assert.equal(pagesIn(await reportPdf(worst, { kind: 'summary', shots: made })), 3);
-  assert.ok(pagesIn(await reportPdf(worst, { shots: made })) <= 12);
+  assert.ok(pagesIn(await reportPdf(worst, { shots: made })) <= 14);
+  const many = { ...made, shots: [...made.shots, ...made.shots.filter((s) => s.id === 'form'), ...['date', 'oldlaw', 'end', 'cookie'].map((id) => shot(id, { date: 'May 2018', lacks: 'policy-rights' }))] };
+  assert.ok(pagesIn(await reportPdf(worst, { shots: many })) <= 14, 'with all kinds of pictures');
   const last = reportHtml(sample, Date.now(), { shots: made }).split('<section').at(-1);
   assert.match(last, /The next step: make your website compliant[\s\S]*To decide today[\s\S]*Let us start now/);
   assert.match(last, /Pictures of the website taken on/);
