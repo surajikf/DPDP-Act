@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 
 const chromiumFiles = ['./node_modules/@sparticuz/chromium/**', './node_modules/playwright-core/**'];
-const reportFonts = ['./assets/fonts/**']; // read by path when a report PDF is made
+const reportFonts = ['./assets/fonts/**', './public/ikf-logo.svg']; // read by path when a report PDF is made
 
 // BASE_PATH=/dpdp-check serves the whole checker under that path, for running it inside
 // another website (see INTEGRATION.md). Leave it empty on its own domain. Read at build time.
@@ -26,6 +26,7 @@ export default {
   serverExternalPackages: ['playwright-core', '@sparticuz/chromium', '@libsql/client', 'postgres', 'nodemailer'],
   outputFileTracingIncludes: {
     '/api/scan': chromiumFiles,
+    '/api/lead': chromiumFiles, // takes the pictures for the report after the form is sent
     '/admin': [...chromiumFiles, ...reportFonts], // looks for a phone number on a website, and sends the summary PDF
     '/api/report/**': [...chromiumFiles, ...reportFonts],
   },

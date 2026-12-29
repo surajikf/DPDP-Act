@@ -19,6 +19,7 @@ const { flush, mailOn, queueEmail } = await import('../lib/send.js');
 const { afterReport } = await import('../lib/followup.js');
 const box = await startMailbox(4031, { user: 'sales@ikf.test', password: 'right pass' });
 after(() => box.close());
+after(async () => (await import('../lib/browser.js')).closeBrowser()); // an enquiry also takes pictures of the website
 
 const realFetch = globalThis.fetch;
 const byScript = [];

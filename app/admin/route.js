@@ -9,6 +9,7 @@ import { exampleSummary, leftover, letterHtml, LETTERS, placesOf } from '../../l
 import { audit, busy } from '../../lib/audit.js';
 import { reasonOf } from '../../lib/errors.js';
 import { runSpeed, speedFor, speedOn, WHY } from '../../lib/speed.js';
+import { shotsFor } from '../../lib/shots.js';
 import { BRAND } from '../../lib/brand.js';
 import { clean, escapeHtml as e, isEmail } from '../../lib/http.js';
 import { currentUser, googleOn, safeNext, sameOrigin, signOutCookie } from '../../lib/admin-auth.js';
@@ -268,7 +269,7 @@ const SITE_CHANGES = {
     if (!await claimMail({ id: mailId, leadId: isLead ? p.id : null, to, subject, html })) return onSite(site.host, 'summary-twice');
     try {
       const { reportPdf } = await import('../../lib/report.js');
-      const content = await reportPdf(result, { kind: 'summary', speed: await speedOf(site, result) })
+      const content = await reportPdf(result, { kind: 'summary', speed: await speedOf(site, result), shots: await shotsFor(result) })
         .catch((error) => { console.error('Summary PDF:', error.message); throw new Error('The PDF could not be made, so nothing was sent. Please try again in a minute.'); });
       const name = `dpdp-summary-${hostOf(result.finalUrl).replace(/[^a-z0-9.-]/gi, '')}.pdf`;
       await sendMailNow({ to, subject, html, text: body, mailId, from: BRAND.legalName, replyTo: answersTo(await settings()), attachment: { name, type: 'application/pdf', content: Buffer.from(content) } });
@@ -374,6 +375,7 @@ const OTHER_CHANGES = {
     else {
       const test = runSpeed(result.finalUrl).catch((error) => console.error('Speed test:', error.message));
       later(() => test);
+      later(() => shotsFor(result));
     }
     return onSite(host, failed ? 'added-only' : 'added');
   },

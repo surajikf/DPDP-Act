@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { evaluate } from '../lib/checks.js';
 import { planDates, reportHtml } from '../lib/report.js';
-import { CONFIRM, GAP, GROUPS, NEW_POLICY, ROW_ORDER } from '../lib/report-words.js';
+import { CONFIRM, GAP, GROUPS, IMPACT, NEW_POLICY, ROW_ORDER } from '../lib/report-words.js';
 
 const NOW = Date.parse('2026-12-16T10:00:00+05:30');
 const textOf = (html) => html.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -33,6 +33,7 @@ test('every check has its own words, whatever its result', () => {
     for (const key of ['law', 'lead', 'title', 'today', 'like', 'change', 'missing', 'todo']) assert.ok(w[key], `${id} ${key}`);
     assert.ok(groups.includes(w.group), id);
     assert.ok(ROW_ORDER.includes(id), id);
+    assert.ok(IMPACT[id], `${id}: what it means for the business`);
   }
   for (const f of weak.findings) assert.ok(GAP[f.id] || CONFIRM[f.id], f.id);
   assert.doesNotMatch(textOf(reportHtml(withStatus('fail'), NOW)), NONSENSE);
@@ -42,7 +43,7 @@ test('every check has its own words, whatever its result', () => {
 test('a site with no gaps is never told it has some', () => {
   const text = textOf(reportHtml(withStatus('pass'), NOW));
   assert.match(text, /Your website looks good from outside/);
-  assert.doesNotMatch(text, /not yet ready|to fix first|more gaps?|these gaps|Most gaps|For legal/);
+  assert.doesNotMatch(text, /not yet ready|to fix first|more gaps?|these gaps|Most gaps|Law references/);
   assert.match(text, /A website check cannot judge this/, 'it never claims children are fine');
 });
 
@@ -60,7 +61,7 @@ test('an unknown or old check still makes a safe report', () => {
   assert.match(html, /Do 0/);
   assert.doesNotMatch(html, /<b>Title/);
   assert.doesNotMatch(textOf(html), NONSENSE);
-  assert.doesNotMatch(textOf(html), /Step 1/i, 'no visit numbers were saved');
+  assert.doesNotMatch(textOf(html), /When someone opens your website/, 'no visit numbers were saved');
 });
 
 test('the words never contradict each other', () => {

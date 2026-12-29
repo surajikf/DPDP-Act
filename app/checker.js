@@ -539,7 +539,7 @@ function Share({ summary }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="button small share" aria-haspopup="dialog" onClick={() => setOpen(true)}>Share</button>
+      <button type="button" className="button share" aria-haspopup="dialog" onClick={() => setOpen(true)}>Share</button>
       {open && <SharePopup summary={summary} onClose={() => setOpen(false)} />}
     </>
   );

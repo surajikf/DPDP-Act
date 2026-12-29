@@ -1,4 +1,4 @@
-// The page limits of the two reports: 3 for the summary, 8 for the detailed one.
+// The page limits of the two reports: 3 for the summary, 12 for the detailed one.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { closeBrowser } from '../lib/browser.js';
@@ -16,7 +16,7 @@ const CASES = { 'some gaps': [sample, speed], 'the most gaps': [worst, speed], '
 test('both reports keep to their number of pages', async () => {
   await Promise.all(Object.entries(CASES).flatMap(([name, [result, fast]]) => KINDS.map(async (kind) => {
     const pages = pagesIn(await reportPdf(result, { kind, speed: fast }));
-    if (kind === 'summary') assert.equal(pages, 3, `summary, ${name}`); else assert.ok(pages >= 6 && pages <= 8, `detailed, ${name}: ${pages}`);
+    if (kind === 'summary') assert.equal(pages, 3, `summary, ${name}`); else assert.ok(pages >= 6 && pages <= 12, `detailed, ${name}: ${pages}`);
   })));
 });
 
@@ -32,7 +32,7 @@ test('the summary says what is wrong, and leaves how to fix it to the detailed r
   const short = textOf(reportHtml(sample, NOW, { kind: 'summary', speed }));
   const long = textOf(reportHtml(sample, NOW, { speed }));
   for (const text of [short, long]) for (const part of ['38', 'Pictures are larger than they need to be', '₹250 crore', 'upper limits, not automatic charges', 'not legal advice']) assert.ok(text.includes(part), part);
-  for (const fix of ['Resize the pictures', 'Create a sitemap', 'What must change', 'Technical check', 'Score by area']) { assert.ok(long.includes(fix), fix); assert.ok(!short.includes(fix), fix); }
+  for (const fix of ['Resize the pictures', 'Create a sitemap', 'What to correct', 'Technical check', 'Score by area']) { assert.ok(long.includes(fix), fix); assert.ok(!short.includes(fix), fix); }
   assert.ok(!short.includes('The policy does not list'), 'no detail about a policy that does not exist');
 });
 

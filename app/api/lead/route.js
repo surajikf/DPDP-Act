@@ -4,6 +4,7 @@ import { fixCount } from '../../../lib/checks.js';
 import { publicMessage, serverError } from '../../../lib/errors.js';
 import { afterReport } from '../../../lib/followup.js';
 import { runSpeed } from '../../../lib/speed.js';
+import { shotsFor } from '../../../lib/shots.js';
 import { checkCode, sendCode, verifyOn } from '../../../lib/verify.js';
 import { BRAND } from '../../../lib/brand.js';
 import { consentRecord } from '../../../lib/consent.js';
@@ -62,6 +63,7 @@ export async function POST(request) {
     later(() => afterReport(lead));
     // On its own, so that the emails do not wait for Google.
     later(() => runSpeed(result.finalUrl));
+    later(() => shotsFor(result)); // so that the report opens at once later
     return Response.json({ token, total: fixCount(result.findings) });
   } catch (error) {
     return serverError(error, 'We could not save your details just now. Please try again in a minute.');
