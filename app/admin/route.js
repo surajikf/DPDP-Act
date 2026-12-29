@@ -6,6 +6,8 @@ import { exampleEmail, hostOf, testEmail, WORDS } from '../../lib/mail.js';
 import { answersTo, forgetSetting, GMAIL, isOn, keepSetting, lock, scriptOn, senderOf, settings, unlock, wordsOf } from '../../lib/settings.js';
 import { emailPage, MOST_ALERTS, PARTS, senderPage, settingsPage, summaryPage } from '../../lib/settings-view.js';
 import { EMAIL, exampleSummary, leftover, letterHtml, PLACES } from '../../lib/summary-email.js';
+import { audit, busy } from '../../lib/audit.js';
+import { reasonOf } from '../../lib/errors.js';
 import { runSpeed, speedFor, speedOn, WHY } from '../../lib/speed.js';
 import { BRAND } from '../../lib/brand.js';
 import { clean, escapeHtml as e, isEmail } from '../../lib/http.js';
@@ -17,13 +19,13 @@ import { coldLink, chosenLeads, leadPage, leadsPage, rupees } from '../../lib/co
 import { afterContact, milestones, COLD, COLD_OUTCOMES, coldMark, coldNext, coldWaiting, conversation, facts, loadCold, pushStatus, syncCold, syncDue, wantOf } from '../../lib/cold.js';
 import { coldResults } from '../../lib/cold-results.js';
 import { outcomesPage } from '../../lib/cold-results-view.js';
-import { PHONE_HELP, validPhone } from '../../lib/phone.js';
+import { FRONT_DESK, PHONE_HELP, validPhone } from '../../lib/phone.js';
 import { instantlyOn } from '../../lib/instantly.js';
 import { withBase } from '../../lib/base.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 120; // a speed test can take 90 seconds
+export const maxDuration = 300; // adding a website checks it (up to 170 seconds), then tests its speed (up to 90)
 
 // Nothing from other websites may run here, and these pages may not be put inside others.
 // Pictures are allowed because the copies of sent emails show the IKF logo.
@@ -176,13 +178,19 @@ class Refused extends Error {
   constructor(form, message) { super(message); this.form = form; }
 }
 
-function person(form, id, emailNeeded) {
+// someone: false when the whole person may be left out, as for a new website.
+function person(form, id, { emailNeeded = false, someone = true } = {}) {
   const p = { name: clean(form.get('name'), 100), role: clean(form.get('role'), 60), email: clean(form.get('email'), 200), phone: clean(form.get('phone'), 20) };
-  if (!p.name) throw new Refused(id, 'Enter a name.');
+  if (someone && !p.name) throw new Refused(id, 'Enter a name.');
   if ((p.email || emailNeeded) && !isEmail(p.email)) throw new Refused(id, 'Enter a valid email address.');
   if (p.phone && !validPhone(p.phone)) throw new Refused(id, PHONE_HELP);
-  if (!p.email && !p.phone) throw new Refused(id, 'Enter a phone number or an email address.');
+  if (someone && !p.email && !p.phone) throw new Refused(id, 'Enter a phone number or an email address.');
   return p;
+}
+function webHost(typed, id) {
+  const host = siteKey(clean(typed, 200));
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || /^[\d.]+$/.test(host)) throw new Refused(id, 'Enter a website address, such as clientwebsite.com.');
+  return host;
 }
 function callDay(form, id, unchanged = '') {
   const day = String(form.get('next_call') || '');
@@ -298,7 +306,7 @@ const SITE_CHANGES = {
   },
   async 'lead-edit'({ form, site, id }) {
     if (!site.leads.some((l) => l.id === id)) return null;
-    await updateLead(id, person(form, `enquiry-${id}`, true));
+    await updateLead(id, person(form, `enquiry-${id}`, { emailNeeded: true }));
     return onSite(site.host, 'lead');
   },
   async 'lead-delete'({ site, id }) {
@@ -329,11 +337,39 @@ const SITE_CHANGES = {
 const stillThere = async (host) => (await loadSites()).some((s) => s.host === host);
 
 const OTHER_CHANGES = {
-  // Also how a website is added by hand: it exists once it has a contact.
+  // A website added by hand. Only its address is needed. It gets the same check as on the public page.
+  async 'site-add'({ form, user }) {
+    const typed = clean(form.get('host'), 200);
+    webHost(typed, 'site-new');
+    const p = person(form, 'site-new', { someone: false });
+    const reachable = Boolean(p.phone || p.email);
+    if (busy()) throw new Refused('site-new', 'Two other websites are being checked right now. Please try again in a minute.');
+    if (!await hit('team-check', 60, 3_600_000)) throw new Refused('site-new', 'That is a lot of checks. Please wait an hour.');
+    let result;
+    let failed;
+    try { ({ result } = await audit(typed)); } catch (error) {
+      if (!error?.visitor) console.error('Check from the admin:', error);
+      // A wrong address is corrected first. A website that only blocks our check is still a person to call.
+      if (!reachable || (error?.visitor && (!error.review || error.kind === 'notfound'))) {
+        throw new Refused('site-new', error?.visitor ? `${error.message}${error.kind === 'notfound' || !error.review ? '' : ' To keep it in your list without a score, add a phone number or an email below.'}` : 'Our checker hit a problem. Nothing was saved. Please try again in a minute.');
+      }
+      failed = reasonOf(error);
+    }
+    // The address it really opens at, which can differ from what was typed.
+    const host = siteKey(result?.finalUrl || typed);
+    if (reachable) await addContact({ host, ...p, name: p.name || FRONT_DESK, author: user });
+    else if (p.name || p.role) await addNote(host, `Contact: ${[p.name, p.role].filter(Boolean).join(', ')}. No phone number or email yet.`, { author: user });
+    await unarchiveSite(host, 'it was added again', { by: user, keepDay: true });
+    if (failed) await addNote(host, `Our check could not be done: ${failed}.`, { author: user, kind: 'log' });
+    else {
+      const test = runSpeed(result.finalUrl).catch((error) => console.error('Speed test:', error.message));
+      later(() => test);
+    }
+    return onSite(host, failed ? 'added-only' : 'added');
+  },
   async 'contact-add'({ form, user }) {
-    const id = form.get('form') === 'site-new' ? 'site-new' : 'contact-new';
-    const host = siteKey(clean(form.get('host'), 200));
-    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || /^[\d.]+$/.test(host)) throw new Refused(id, 'Enter a website address, such as clientwebsite.com.');
+    const id = 'contact-new';
+    const host = webHost(form.get('host'), id);
     await addContact({ host, ...person(form, id), author: user });
     await unarchiveSite(host, 'a contact was added', { by: user, keepDay: true });
     return onSite(host, 'contact');

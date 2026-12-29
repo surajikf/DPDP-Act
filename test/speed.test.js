@@ -75,3 +75,12 @@ test('nothing is tested without a key', async () => {
   assert.equal(await runSpeed('https://nokey.example/'), null);
   assert.equal(asked.length, 0);
 });
+
+test('a page that blocks the test gives no score', () => {
+  const lab = { categories: { performance: { score: 0.96 } } };
+  const blocked = { ...lab, audits: { 'network-requests': { details: { items: [{ statusCode: 301, resourceType: 'Document' }, { statusCode: 403, resourceType: 'Document' }] } } } };
+  assert.deepEqual(readResult({ lighthouseResult: blocked }), { error: 'blocked' });
+  assert.deepEqual(readResult({ lighthouseResult: { ...lab, audits: {}, runWarnings: ['Unable to load the page. (Status code: 403)'] } }), { error: 'blocked' });
+  const fine = { ...lab, audits: { 'network-requests': { details: { items: [{ statusCode: 200, resourceType: 'Document' }, { statusCode: 404, resourceType: 'Document' }] } } } };
+  assert.equal(readResult({ lighthouseResult: fine }).score, 96);
+});

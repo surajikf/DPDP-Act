@@ -282,7 +282,7 @@ test('a date can be overdue, and a new enquiry is never hidden under Won', async
 });
 
 test('contacts and websites can be added, changed and deleted', async () => {
-  const add = (extra) => post({ kind: 'contact-add', host: 'https://www.Found.test/about', form: 'site-new', name: 'Meera', phone: '98765 43210', email: '', ...extra });
+  const add = (extra) => post({ kind: 'contact-add', host: 'https://www.Found.test/about', form: 'contact-new', name: 'Meera', phone: '98765 43210', email: '', ...extra });
   assert.equal((await add()).headers.get('location'), '/admin?site=found.test&ok=contact');
   let html = await see('/admin?site=found.test');
   const people = () => see('/admin?site=found.test&edit=people');

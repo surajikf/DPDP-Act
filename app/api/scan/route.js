@@ -1,16 +1,12 @@
-import { scan } from '../../../lib/scanner.js';
+import { audit, busy } from '../../../lib/audit.js';
 import { sendAfter } from '../../../lib/after.js';
-import { getScan, lastScan, saveScan, siteKey } from '../../../lib/db.js';
-import { compare, shownIds } from '../../../lib/progress.js';
+import { getScan } from '../../../lib/db.js';
 import { summary } from './summary.js';
 import { publicMessage, reasonOf } from '../../../lib/errors.js';
 import { allow, clientIp, fail, readJson } from '../../../lib/http.js';
 
 export const runtime = 'nodejs';
 export const maxDuration = 200;
-
-const MAX_RUNNING = 2;
-let running = 0;
 
 // The free summary of a saved check, for a page whose progress stream dropped after
 // the 'saved' event. The id is a long random value only that browser was sent.
@@ -31,10 +27,9 @@ export async function POST(request) {
   if (!await allow(`scan:${clientIp(request)}`, perHour, 3_600_000) || !await allow('scan:all', Math.max(60, perHour), 3_600_000)) {
     return fail('Too many checks. Please try again in an hour.', 429);
   }
-  if (running >= MAX_RUNNING) return fail('The checker is busy. Please try again in a minute.', 429);
+  if (busy()) return fail('The checker is busy. Please try again in a minute.', 429);
 
   // Streams progress as one JSON object per line, ending with the result or an error.
-  running += 1;
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
@@ -42,23 +37,7 @@ export async function POST(request) {
         try { controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`)); } catch { /* client left */ }
       };
       try {
-        // A returning site: say so when the lookup answers, and compare once the check is
-        // done. The lookup runs alongside the scan, so a slow database never delays the start.
-        let scanning = true;
-        const earlierLookup = lastScan(siteKey(body.url)).catch(() => null);
-        earlierLookup.then((earlier) => {
-          if (!scanning || earlier?.result?.score == null) return;
-          const day = new Date(earlier.created).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
-          send({ type: 'found', text: `Checked before on ${day} (score ${earlier.result.score}). We will show what changed.`, tone: 'info' });
-        });
-        const result = await scan(body.url, (type, text, tone) => send({ type, text, tone }))
-          .finally(() => { scanning = false; });
-        const earlier = await earlierLookup;
-        const finalSite = siteKey(result.finalUrl);
-        const previous = finalSite === siteKey(body.url) ? earlier : await lastScan(finalSite).catch(() => null);
-        result.shownIds = shownIds(previous, result);
-        const progress = compare(previous, result, result.shownIds);
-        const id = await saveScan(result);
+        const { id, result, progress } = await audit(body.url, (type, text, tone) => send({ type, text, tone }));
         // Tell the browser where the saved result is straight away. If the connection
         // drops from here on (a proxy timeout, the host stopping the function), the page
         // fetches the result with GET instead of showing an error.
@@ -73,7 +52,6 @@ export async function POST(request) {
         const seen = error?.visitor && error.kind ? { kind: error.kind, status: error.status || undefined, preview: error.preview || undefined } : {};
         send({ type: 'error', error: publicMessage(error), review, reason: review ? reasonOf(error) : undefined, ...seen });
       } finally {
-        running -= 1;
         try { controller.close(); } catch { /* already closed */ }
       }
     },
