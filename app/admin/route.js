@@ -5,7 +5,7 @@ import { mailOn, sendEmailNow, sendMailNow, tryMailbox } from '../../lib/send.js
 import { exampleEmail, hostOf, testEmail, WORDS } from '../../lib/mail.js';
 import { answersTo, forgetSetting, GMAIL, isOn, keepSetting, lock, scriptOn, senderOf, settings, unlock, wordsOf } from '../../lib/settings.js';
 import { emailPage, MOST_ALERTS, PARTS, senderPage, settingsPage, summaryPage } from '../../lib/settings-view.js';
-import { exampleSummary, firstOption, isOption, leftover, letterHtml, OPTIONS, PLACES } from '../../lib/summary-email.js';
+import { EMAIL, exampleSummary, leftover, letterHtml, PLACES } from '../../lib/summary-email.js';
 import { runSpeed, speedFor, speedOn, WHY } from '../../lib/speed.js';
 import { BRAND } from '../../lib/brand.js';
 import { clean, escapeHtml as e, isEmail } from '../../lib/http.js';
@@ -138,7 +138,7 @@ async function showLead(email, { sites, cold, ctx }, status = 200) {
 async function showSettings(part, edit, ctx, status = 200) {
   const all = await settings({ fresh: true });
   if (Object.hasOwn(WORDS, edit || '')) return html(emailPage({ id: edit, all, ctx }), status);
-  if (edit === 'summary') return html(summaryPage({ option: isOption(ctx.option) ? ctx.option : firstOption(all), all, ctx }), status);
+  if (edit === 'summary') return html(summaryPage({ all, ctx }), status);
   if (edit === 'sender') return html(senderPage({ part, all, ctx }), status);
   return html(settingsPage({ part, all, cold: part === 'cold' ? { on: instantlyOn(), state: await coldState() } : null, ctx }), status);
 }
@@ -150,7 +150,7 @@ async function show(request, { name: user, owner, email }) {
   const query = new URL(request.url).searchParams;
   const view = query.get('view');
   const [sites, requests, team, cold] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : [], loadCold()]);
-  const ctx = { user, owner, email, counts: menuCounts(sites, requests, team, coldWaiting(cold)), ok: query.get('ok'), part: query.get('edit'), tab: query.get('tab'), option: query.get('option') };
+  const ctx = { user, owner, email, counts: menuCounts(sites, requests, team, coldWaiting(cold)), ok: query.get('ok'), part: query.get('edit'), tab: query.get('tab') };
   if (view === 'cold' && query.get('format') === 'fresh') return freshLeads(cold);
   if (view === 'cold') return query.get('format') === 'csv' ? csvFile('leads', LEAD_COLUMNS, chosenLeads(cold, query, user).list) : showLeads(cold, query, ctx);
   // A saved link with a period is one to the cold emails.
@@ -506,24 +506,19 @@ const SETTINGS_CHANGES = {
     return onSettings(part, 'tested', id);
   },
 };
-// The five versions of the summary email. Only words that differ from ours are kept.
+// The summary email. Only words that differ from ours are kept.
 async function changeSummary(kind, form, ctx) {
-  const option = String(form.get('option') || '');
-  if (!isOption(option)) return null;
   const { subject, body } = mailWords(form);
   if (kind === 'settings-preview') return Response.json(exampleSummary({ subject, body }), { headers: { 'Cache-Control': 'no-store' } });
-  const kept = (await settings({ fresh: true })).summary || {};
-  const words = { ...kept.words };
-  const save = (chosen, ok) => keepSetting('summary', { chosen, words }, ctx.user).then(() => go(onSettings('dpdp', ok, `summary&option=${option}`)));
-  const chosen = firstOption({ summary: kept });
-  if (kind === 'settings-summary-first') return save(option, 'first');
-  if (kind === 'settings-summary-original') { delete words[option]; return save(chosen, 'original'); }
+  const original = async (ok) => { await forgetSetting('summary'); return go(onSettings('dpdp', ok, 'summary')); };
+  if (kind === 'settings-summary-original') return original('original');
   if (kind !== 'settings-summary') return null;
   const wrong = [...`${subject} ${body}`.matchAll(/\{([^{}]*)\}/g)].find(([, key]) => !Object.hasOwn(PLACES, key));
   const why = !subject || !body ? 'Fill in the subject and the message.' : wrong ? `We do not know ${wrong[0]} in this email. You can use ${Object.keys(PLACES).map((k) => `{${k}}`).join(', ')}.` : '';
-  if (why) return showSettings('dpdp', 'summary', { ...ctx, option, bad: refusal(new Refused('mail', why), form) }, 422);
-  if (subject === OPTIONS[option].subject && body === OPTIONS[option].body) delete words[option]; else words[option] = { subject, body };
-  return save(chosen, 'settings');
+  if (why) return showSettings('dpdp', 'summary', { ...ctx, bad: refusal(new Refused('mail', why), form) }, 422);
+  if (subject === EMAIL.subject && body === EMAIL.body) return original('settings');
+  await keepSetting('summary', { subject, body }, ctx.user);
+  return go(onSettings('dpdp', 'settings', 'summary'));
 }
 async function changeSettings(kind, form, ctx) {
   const id = String(form.get('id') || '');

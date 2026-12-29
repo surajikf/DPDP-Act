@@ -24,7 +24,7 @@ test('nothing odd is printed, and what is missing is said to be missing', () => 
   for (const [name, [result, fast]] of Object.entries(CASES)) for (const kind of KINDS) assert.doesNotMatch(textOf(reportHtml(result, NOW, { kind, speed: fast })), /undefined|null|NaN|\[object|Invalid Date/, `${kind}, ${name}`);
   for (const kind of KINDS) {
     const text = textOf(reportHtml(old, NOW, { kind }));
-    assert.match(text, /speed (of this website has not been|on a phone: not) measured yet/i);
+    assert.match(text, /speed ?(of this website has not been|: not) measured yet/i);
     assert.match(text, /technology of this website was not read/);
     assert.doesNotMatch(text, /Google PageSpeed/);
   }
@@ -36,6 +36,17 @@ test('the summary says what is wrong, and leaves how to fix it to the detailed r
   for (const text of [short, long]) for (const part of ['WordPress', '38', 'Pictures are larger than they need to be', 'Technical check: 5 of 9']) assert.ok(text.includes(part), part);
   for (const fix of ['Resize the pictures', 'Create a sitemap', 'What must change']) { assert.ok(long.includes(fix), fix); assert.ok(!short.includes(fix), fix); }
   assert.ok(!short.includes('The policy does not list'), 'no detail about a policy that does not exist');
+});
+
+test('the summary counts the problems, names every gap and has the whole technical check', () => {
+  const text = textOf(reportHtml(sample, NOW, { kind: 'summary', speed }));
+  const count = (status) => sample.findings.filter((f) => f.status === status).length;
+  const bad = sample.tech.checks.filter((c) => c.state === 'bad').length;
+  assert.match(text, new RegExp(`How many problems we found ${count('fail')} DPDP gaps? to close ${count('review')} DPDP points? your team should confirm ${bad} technical points? needs? work ${speed.mobile.causes.length} main causes? of slow loading`));
+  for (const c of [...sample.tech.checks.map((x) => x.name), ...speed.mobile.causes.map((x) => x.wrong)]) assert.ok(text.includes(c), c);
+  const html = reportHtml(sample, NOW, { kind: 'summary', speed });
+  const named = (html.match(/class="found"/g) || []).length + [...html.matchAll(/class="names(?: brief)?">(.*?)<\/div><\/div>/g)].reduce((n, [, rows]) => n + (rows.match(/<b>/g) || []).length, 0);
+  assert.equal(named, count('fail'));
 });
 
 test('names from a website cannot become part of the page', () => {

@@ -18,7 +18,7 @@ const google = await import('../app/api/auth/google/route.js');
 const db = await import('../lib/db.js');
 const { closeBrowser } = await import('../lib/browser.js');
 const { forgetSetting, keepSetting, lock } = await import('../lib/settings.js');
-const { draftFor, OPTIONS } = await import('../lib/summary-email.js');
+const { draftFor } = await import('../lib/summary-email.js');
 const { whatsappText } = await import('../lib/messages.js');
 const box = await startMailbox(4041, { user: 'sales@ikf.test', password: 'pass' });
 after(async () => { box.close(); await closeBrowser(); });
@@ -60,28 +60,23 @@ await db.saveSpeed('shop.example', speed);
 await db.addContact({ host: 'found.example', name: 'Ravi', role: '', email: 'ravi@found.example', phone: '', author: 'Priya' });
 
 const person = { name: 'Asha Kulkarni', email: 'asha@shop.example', token: 't' };
-const draft = (option, extra = {}) => draftFor({ person, host: 'shop.example', result: sample, user: 'Priya Rao', all: {}, option, ...extra });
+const draft = (extra = {}) => draftFor({ person, host: 'shop.example', result: sample, user: 'Priya Rao', all: {}, ...extra });
 
-test('all five emails are filled in, with nothing left open', () => {
-  assert.equal(Object.keys(OPTIONS).length, 5);
-  for (const id of Object.keys(OPTIONS)) {
-    const d = draft(id);
-    assert.match(d.body, /^Dear Asha Kulkarni,\n\n/);
-    assert.match(d.body, /\n\nYours sincerely,\nPriya Rao\nI Knowledge Factory Pvt\. Ltd\.$/);
-    assert.match(d.body, /13 May 2027/);
-    assert.ok(d.subject.includes('shop.example') && !/[{}]|undefined/.test(d.subject + d.body), id);
-  }
-  assert.equal(draft('9').option, '1', 'an unknown option is the first one');
-  assert.equal(draft('', { all: { summary: { chosen: '3' } } }).option, '3');
-  assert.match(draft('1', { person: { ...person, name: 'Front desk' } }).body, /^Dear Sir or Madam,/);
+test('the email is filled in, with nothing left open', () => {
+  const d = draft();
+  assert.match(d.body, /^Dear Asha Kulkarni,\n\n/);
+  assert.match(d.body, /\n\nYours sincerely,\nPriya Rao\nI Knowledge Factory Pvt\. Ltd\.$/);
+  assert.match(d.body, /13 May 2027/);
+  assert.ok(d.subject.includes('shop.example') && !/[{}]|undefined/.test(d.subject + d.body));
+  assert.match(draft({ person: { ...person, name: 'Front desk' } }).body, /^Dear Sir or Madam,/);
 });
 
 test('people who never asked us are not thanked for asking, and no report is promised where there is none', () => {
   const found = { name: 'Ravi', email: 'r@x.test' };
-  assert.doesNotMatch(draft('1', { person: found }).body, /Thank you|your request/i);
-  assert.match(draft('1', { person: found }).body, /attached/);
-  for (const p of [found, person]) assert.doesNotMatch(draft('1', { person: p, result: null }).body, /attached|ready/);
-  assert.match(draft('1', { result: null }).body, /could not open it/);
+  assert.doesNotMatch(draft({ person: found }).body, /Thank you|your request/i);
+  assert.match(draft({ person: found }).body, /attached/);
+  for (const p of [found, person]) assert.doesNotMatch(draft({ person: p, result: null }).body, /attached|ready/);
+  assert.match(draft({ result: null }).body, /could not open it/);
 });
 
 test('the WhatsApp message says only what we know', () => {
@@ -98,7 +93,7 @@ test('one card replaces the old messages, filled in for the person', async () =>
   await useMailbox();
   const html = await see('?site=shop.example');
   const f = formOf(html);
-  assert.deepEqual([f.to, f.option, f.person], ['asha@shop.example', '1', `lead-${leadId}`]);
+  assert.deepEqual([f.to, f.person], ['asha@shop.example', `lead-${leadId}`]);
   assert.equal(f.subject, 'Your DPDP Summary Report Is Ready: shop.example');
   assert.match(f.body, /Priya Rao/);
   assert.doesNotMatch(html, /After a missed call|Follow-up<\/h3>/);
@@ -106,8 +101,7 @@ test('one card replaces the old messages, filled in for the person', async () =>
   assert.equal(html.match(/>Detailed PDF</g).length, 1, 'in Detailed');
   assert.match(html, /https:\/\/wa\.me\/919000000001\?text=Hello%20Asha/);
   assert.match(html, /href="mailto:asha@shop\.example\?subject=/);
-  assert.match(formOf(await see('?site=shop.example&option=5')).subject, /^DPDP Summary Report:/);
-  assert.match(await see('?site=shop.example&option=4'), /We have not confirmed that/);
+  assert.doesNotMatch(html, /Which email|Where to begin|1\. Report ready/, 'one email, no choice of versions');
 });
 
 test('Send sends one email with the PDF, also after a double tap', async () => {
@@ -194,18 +188,15 @@ test('the speed can be tested from the page', async () => {
   } finally { delete process.env.PAGESPEED_API_KEY; }
 });
 
-test('owners choose the first option and change its words', async () => {
-  const words = { kind: 'settings-summary', id: 'summary', option: '2', subject: 'Report for {website}', body: 'Dear {name},\n\nHello.\n\n{sender}' };
+test('owners change the words, and can go back to ours', async () => {
+  const words = { kind: 'settings-summary', id: 'summary', subject: 'Report for {website}', body: 'Dear {name},\n\nHello.\n\n{sender}' };
   assert.equal((await send(words)).status, 403, 'only owners');
   assert.match(await (await send({ ...words, body: 'Dear {nam}' }, owner)).text(), /do not know \{nam\}/);
   assert.equal((await send(words, owner)).status, 303);
-  assert.equal((await send({ ...words, kind: 'settings-summary-first' }, owner)).status, 303);
   const f = formOf(await see('?site=shop.example'));
-  assert.deepEqual([f.option, f.subject, f.body], ['2', 'Report for shop.example', 'Dear Asha Kulkarni,\n\nHello.\n\nPriya Rao']);
+  assert.deepEqual([f.subject, f.body], ['Report for shop.example', 'Dear Asha Kulkarni,\n\nHello.\n\nPriya Rao']);
   assert.match((await (await send({ ...words, kind: 'settings-preview' }, owner)).json()).subject, /example\.com/);
   assert.equal((await send({ ...words, kind: 'settings-summary-original' }, owner)).status, 303);
-  assert.equal(formOf(await see('?site=shop.example')).subject, 'DPDP Review of shop.example: Summary Report');
-  const page = await see('?view=settings&edit=summary&option=4', owner);
-  assert.match(page, /We have not confirmed that/);
-  assert.match(await see('?view=settings', owner), /Used first: 2\. Where to begin/);
+  assert.equal(formOf(await see('?site=shop.example')).subject, 'Your DPDP Summary Report Is Ready: shop.example');
+  assert.doesNotMatch(await see('?view=settings&edit=summary', owner), /Versions|used first/i);
 });
