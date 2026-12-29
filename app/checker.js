@@ -212,9 +212,9 @@ function SinceLast({ progress, grade, score, children }) {
   const tone = change > 0 ? 'up' : change < 0 ? 'down' : 'same';
   const more = (list, count) => (count > list.length ? <li className="more">and {count - list.length} more</li> : null);
   const headline = change > 0
-    ? `Good progress: ${fixedCount ? `${fixedCount} issue${fixedCount === 1 ? '' : 's'} fixed, ` : ''}score up ${change} point${change === 1 ? '' : 's'}.`
+    ? `Good progress: ${fixedCount ? `${fixedCount} issue${fixedCount === 1 ? '' : 's'} fixed, ` : ''}score up ${change} point${change === 1 ? '' : 's'}.${rulesChanged ? ' Our checks have changed since then, so part of this change comes from us.' : ''}`
     : change < 0
-      ? `Your score dropped ${-change} point${change === -1 ? '' : 's'}.${rulesChanged ? ' Our checks have become stricter since then, so part of this change comes from us, not your website.' : ' Something on the website has changed.'}`
+      ? `Your score dropped ${-change} point${change === -1 ? '' : 's'}.${rulesChanged ? ' Our checks have changed since then, so part of this change comes from us, not your website.' : ' Something on the website has changed.'}`
       : `Some checks changed, but the score is still ${score}/100.`;
   // Nothing changed: one quiet line instead of "D 40 → D 40, 0".
   if (!change && !fixedCount && !worseCount) {
@@ -363,15 +363,17 @@ const SEEN_ORDER = { bad: 0, neutral: 1, good: 2 };
 function observations(facts) {
   const list = [];
   const trackers = facts.trackers || [];
-  if (trackers.length || facts.trackingCookies) {
+  if (facts.trackersWait) list.push(['neutral', `${trackers.join(', ')} loaded`, 'Seems to wait for permission']);
+  else if (trackers.length || facts.trackingCookies) {
     list.push(['bad', `${trackers.length || facts.trackingCookies} tracker${(trackers.length || facts.trackingCookies) === 1 ? ' starts' : 's start'} before visitors agree`, trackers.join(', ')]);
   } else list.push(['good', 'No tracking before visitors agree', '']);
   if (facts.banner) list.push(['good', 'Cookie banner shown', '']);
   else if (facts.consentTools?.length) list.push(['neutral', `${facts.consentTools.join(', ')} installed`, 'We could not see its banner']);
   else list.push([trackers.length ? 'bad' : 'neutral', 'No cookie banner', '']);
-  if (facts.policyWords) {
+  if (facts.policyUnread) list.push(['neutral', 'Privacy policy needs a person to read it', '']);
+  else if (facts.policyWords) {
     list.push([facts.policyDpdp ? 'good' : 'bad', facts.policyDpdp ? 'Policy mentions the DPDP Act' : 'Policy does not mention the DPDP Act', `${facts.policyWords.toLocaleString('en-IN')} words`]);
-    if (facts.policyYear) list.push([facts.policyYear >= 2025 ? 'good' : 'bad', `Policy last updated ${facts.policyYear}`, '']);
+    if (facts.policyYear) list.push([(facts.policyOld === undefined ? facts.policyYear < 2025 : facts.policyOld) ? 'bad' : facts.policyOld === null ? 'neutral' : 'good', `Policy last updated ${facts.policyYear}`, '']);
   } else list.push(['bad', 'No readable privacy policy', '']);
   if (facts.forms) list.push(['neutral', `${facts.forms} form${facts.forms === 1 ? '' : 's'} collecting personal data`, '']);
   if (facts.widgets?.length) list.push(['neutral', facts.widgets.join(', '), 'Collects data outside your forms']);
@@ -625,7 +627,7 @@ function Summary({ summary, past = false }) {
       </div>
 
       {summary.coverage && summary.coverage !== 'Full' && (
-        <p className="note small">Some pages loaded too slowly to check fully, so a few items are marked &ldquo;To check&rdquo;.</p>
+        <p className="note small">Some pages could not be read by our checker, so a few items are marked &ldquo;To check&rdquo;.</p>
       )}
     </section>
   );

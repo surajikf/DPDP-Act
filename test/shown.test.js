@@ -67,10 +67,10 @@ test('a re-check names only visible issues that got worse, and counts the rest',
 });
 
 test('checks whose rules changed are not reported as changes on the site', () => {
-  const old = { score: 60, grade: 'C', findings: [{ ...f('consent-banner', 'pass') }, f('policy-board', 'pass')] };
-  const now = { score: 55, rulesVersion: RULES.version, findings: [{ ...f('consent-banner', 'review') }, f('policy-board', 'fail')] };
-  const p = compare(before(old), now, ['consent-banner', 'policy-board']);
-  assert.deepEqual(p.worse, ['Check policy-board']);
+  const old = { score: 60, grade: 'C', findings: [{ ...f('consent-banner', 'pass') }, f('policy-nominate', 'pass')] };
+  const now = { score: 55, rulesVersion: RULES.version, findings: [{ ...f('consent-banner', 'review') }, f('policy-nominate', 'fail')] };
+  const p = compare(before(old), now, ['consent-banner', 'policy-nominate']);
+  assert.deepEqual(p.worse, ['Check policy-nominate']);
   assert.equal(p.worseCount, 1);
   assert.equal(p.rulesChanged, true);
 });
