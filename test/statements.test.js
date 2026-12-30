@@ -59,6 +59,11 @@ test('a policy says a thing only when a sentence states it', () => {
   assert.equal(status('policy-rights', 'You may access, correct or delete your data.'), 'pass');
   assert.equal(status('policy-rights', 'You have the right to access your data. Right to correction of errors. Right to erasure when it is no longer needed.'), 'pass');
   assert.equal(status('policy-rights', 'You can update your information in your account. You may view your data there.'), 'review');
+  // Policies that speak of "the user", or of what the company offers.
+  assert.equal(status('policy-rights', "If the details of the user change, we provide a way to correct, update or even remove the user's personal data."), 'review');
+  assert.equal(status('policy-rights', 'Users can view, correct or delete their personal data at any time.'), 'pass');
+  assert.equal(status('policy-rights', 'We offer our customers an easy way to see, correct and delete their information.'), 'pass');
+  assert.equal(status('policy-rights', 'Users may not modify or delete any information on this website. Our staff may be granted access to the data. We provide information and update or remove it.'), 'fail');
   assert.equal(status('policy-board', 'You may complain to the Data Protection Board of India.'), 'pass');
   assert.equal(status('policy-board', 'We will notify the Data Protection Board of a breach.'), 'review');
   assert.equal(status('policy-grievance', 'Complaints about damaged goods must be raised within 7 days.'), 'fail');

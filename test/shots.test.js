@@ -101,14 +101,19 @@ test('both reports carry both logos, and the web address when there is no client
   }
 });
 
-test('a picture is shown only for a gap the check found', () => {
+test('each report has one picture, on its first page, and only for a gap the check found', () => {
   const all = shots(shot('home', { banner: false, mark: null }), shot('form'), shot('ticked'), shot('footer', { link: false }), shot('policy'));
   const count = (...fails) => (reportHtml(found(...fails), Date.now(), { shots: all }).match(/<figure/g) || []).length;
   assert.equal(count(), 0);
   assert.equal(count('form-notice'), 1);
   assert.equal(count('policy-dpdp'), 1);
   assert.equal(count('trackers-before-consent'), 0, 'the check saw a cookie box, so a picture without one proves nothing');
-  assert.equal(count('trackers-before-consent', 'consent-banner', 'form-notice', 'form-prechecked'), 3);
+  assert.equal(count('trackers-before-consent', 'consent-banner', 'form-notice', 'form-prechecked'), 1);
+  for (const kind of ['summary', 'detailed']) {
+    const [, first, ...others] = reportHtml(found('trackers-before-consent', 'consent-banner', 'form-notice'), Date.now(), { kind, shots: all }).split('<section');
+    assert.match(first, /<figure[\s\S]*Nothing here says how details are used/, kind);
+    assert.doesNotMatch(others.join(''), /<figure/, kind);
+  }
   const box = shots(shot('home', { banner: true }));
   assert.equal((reportHtml(found('trackers-before-consent'), Date.now(), { shots: box }).match(/<figure/g) || []).length, 1);
   assert.equal((reportHtml(found('trackers-before-consent', 'consent-banner'), Date.now(), { shots: box }).match(/<figure/g) || []).length, 0, 'the check saw no cookie box, the picture does');
@@ -130,5 +135,5 @@ test('the pages keep to their limits with every picture and every gap, and end w
   assert.ok(pagesIn(await reportPdf(worst, { shots: many })) <= 14, 'with all kinds of pictures');
   const last = reportHtml(sample, Date.now(), { shots: made }).split('<section').at(-1);
   assert.match(last, /The next step: make your website compliant[\s\S]*To decide today[\s\S]*Let us start now/);
-  assert.match(last, /Pictures of the website taken on/);
+  assert.match(last, /Picture of the website taken on/);
 });

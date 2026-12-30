@@ -30,7 +30,15 @@ const formFrame = `<!doctype html><title>Form Shop</title><h1>Form Shop</h1>
 const hubspotForm = `<!doctype html><body><form><input name="email" placeholder="Email">
 <div class="legal-consent-container" style="width:500px;height:80px"><label><input type="checkbox"> I consent to receive communications. We use cookies on our forms.</label></div>
 <button>Submit</button></form></body>`;
-const PAGES = { '/popup': enquiry, '/menu': menu, '/form-frame': formFrame, '/hubspot-form': hubspotForm, '/': home, '/privacy-policy': privacy, '/contact': '<h1>Contact</h1><p>Office: 020-2567 4321 or <a href="tel:+919876501234">call us</a></p><a href="mailto:info@sample.test">Email</a> <a href="mailto:meera.iyer@sample.test">Meera</a> GST 27ABCDE1234F1Z5', '/shadow': shadow, '/framed': framed, '/banner-frame': bannerFrame };
+// The name "cookie" stands on the element around the whole page, before a menu with many buttons.
+const wrapped = (box) => `<!doctype html><title>Wrapped Shop</title><div class="cookie-provider"><nav>${'<button>Menu</button> '.repeat(25)}</nav><h1>Wrapped Shop</h1>
+<a href="/privacy-policy">Privacy Policy</a><div style="height:2500px"></div><footer>All about cookies <button>Cookie settings</button></footer>${box}</div>`;
+const bar = (inside) => `<div style="position:fixed;left:0;bottom:0;width:100%;height:120px;background:#fff">${inside}</div>`;
+const beside = `<!doctype html><title>Beside Shop</title><h1>Beside Shop</h1><a href="/privacy-policy">Privacy Policy</a>
+${bar('<div class="cookie-text" style="width:600px;height:60px">We use cookies to measure visits.</div><button>OK</button> <span style="cursor:pointer">Accept necessary cookies</span>')}`;
+const unnamed = `<!doctype html><title>Unnamed Shop</title><h1>Unnamed Shop</h1><a href="/privacy-policy">Privacy Policy</a>
+${bar('<div style="position:relative">A necessary cookie remembers this choice. <button>Reject</button> <button>Accept</button></div>')}`;
+const PAGES = { '/unnamed': unnamed, '/wrapped': wrapped(bar('We use cookies to measure visits. <button>Accept All</button> <button>Accept Only Necessary</button>')), '/wrapped-none': wrapped(''), '/beside': beside, '/popup': enquiry, '/menu': menu, '/form-frame': formFrame, '/hubspot-form': hubspotForm, '/': home, '/privacy-policy': privacy, '/contact': '<h1>Contact</h1><p>Office: 020-2567 4321 or <a href="tel:+919876501234">call us</a></p><a href="mailto:info@sample.test">Email</a> <a href="mailto:meera.iyer@sample.test">Meera</a> GST 27ABCDE1234F1Z5', '/shadow': shadow, '/framed': framed, '/banner-frame': bannerFrame };
 
 // A page that checks for robots. One lets the browser through by itself, as Imperva does. The other never does.
 const robot = (then = '') => `<!doctype html><head><meta name="robots" content="noindex"><script src="/_Incapsula_Resource?a=1"></script>${then}</head><body></body>`;

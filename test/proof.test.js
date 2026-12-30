@@ -16,9 +16,9 @@ test('a cookie box is shown close up only when nothing in it says no', async () 
   }
 });
 
-test('different forms are shown, and the same form only once', async () => {
+test('one form is enough, because a report has one picture', async () => {
   const pages = [base, `${base}contact`];
-  assert.deepEqual(ids(await takeShots({ ...found('form-notice'), pagesChecked: pages, evidence: { forms: pages.map((page) => ({ page, personalFields: ['email'], privacyMention: false })) } })), ['form', 'form', 'home']);
+  assert.deepEqual(ids(await takeShots({ ...found('form-notice'), pagesChecked: pages, evidence: { forms: pages.map((page) => ({ page, personalFields: ['email'], privacyMention: false })) } })), ['form', 'home']);
   site.home = pageOf(`${form('')}<br>${form('')}`);
   try { assert.deepEqual(ids(await takeShots(found('form-notice'))), ['form', 'home']); } finally { site.home = site.bad; }
 });

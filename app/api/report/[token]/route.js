@@ -7,7 +7,7 @@ import { fail } from '../../../../lib/http.js';
 import { serverError } from '../../../../lib/errors.js';
 
 export const runtime = 'nodejs';
-export const maxDuration = 120; // the first report of a website also takes its pictures (up to 75 seconds)
+export const maxDuration = 120; // the first report of a website also takes its pictures (up to 35 seconds)
 
 // The report PDF, behind the admin sign-in. Visitors get theirs by contacting IKF.
 // The address holds an enquiry's token or the id of a check. ?type=summary opens the short report.

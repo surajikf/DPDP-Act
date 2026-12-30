@@ -31,12 +31,12 @@ test('nothing odd is printed, and what is missing is said to be missing', () => 
 test('the summary says what is wrong, and leaves how to fix it to the detailed report', () => {
   const short = textOf(reportHtml(sample, NOW, { kind: 'summary', speed }));
   const long = textOf(reportHtml(sample, NOW, { speed }));
-  for (const text of [short, long]) for (const part of ['38', 'Pictures are larger than they need to be', '₹250 crore', 'upper limits, not automatic charges', 'not legal advice']) assert.ok(text.includes(part), part);
+  for (const text of [short, long]) for (const part of ['38', '₹250 crore', 'upper limits, not automatic charges', 'not legal advice']) assert.ok(text.includes(part), part);
   for (const fix of ['Resize the pictures', 'Create a sitemap', 'What to correct', 'Technical check', 'Score by area']) { assert.ok(long.includes(fix), fix); assert.ok(!short.includes(fix), fix); }
   assert.ok(!short.includes('The policy does not list'), 'no detail about a policy that does not exist');
 });
 
-test('the summary names every problem once, with the days left and nothing made up', () => {
+test('the summary names five problems, counts the others without giving them away, and makes nothing up', () => {
   const html = reportHtml(sample, NOW, { kind: 'summary', speed });
   const text = textOf(html);
   const count = (status) => sample.findings.filter((f) => f.status === status).length;
@@ -44,10 +44,16 @@ test('the summary names every problem once, with the days left and nothing made 
   const total = count('fail') + bad + speed.mobile.causes.length;
   assert.match(text, /136 days? left/);
   assert.match(text, new RegExp(`${total} problems on your website`));
-  for (const c of speed.mobile.causes) assert.ok(text.includes(c.wrong), c.wrong);
-  const second = html.split('<section>')[2];
-  const named = (second.match(/<div><h3>/g) || []).length + (second.match(/class="cross"/g) || []).length;
-  assert.equal(named, total);
+  const second = html.split('<section')[2];
+  assert.equal((second.match(/<div><h3>/g) || []).length, 5);
+  assert.match(text, new RegExp(`${total - 5} more problems found`));
+  assert.match(text, /in the detailed report\. Talk to our team/);
+  const kinds = text.match(/more problems found (.*?)\. They are/)[1].match(/\d+/g).map(Number);
+  assert.equal(kinds.reduce((a, b) => a + b, 0), total - 5, 'the parts add up');
+  for (const c of speed.mobile.causes) assert.ok(!html.includes(c.wrong), `${c.wrong}: not even under the blur`);
+  const few = { ...sample, tech: undefined, findings: sample.findings.map((f) => ({ ...f, status: ['form-notice', 'https'].includes(f.id) ? 'fail' : 'pass' })) };
+  assert.match(textOf(reportHtml(few, NOW, { kind: 'summary' })), /2 problems on your website/);
+  assert.doesNotMatch(reportHtml(few, NOW, { kind: 'summary' }), /class="locked"|Here are 5/, 'nothing is hidden when all are named');
   const fine = textOf(reportHtml(every('pass', 100), NOW, { kind: 'summary', speed: null }));
   assert.doesNotMatch(fine, /not ready|privacy gap/, 'a good website is not called bad');
   const late = textOf(reportHtml(sample, Date.parse('2027-06-01T10:00:00+05:30'), { kind: 'summary', speed }));

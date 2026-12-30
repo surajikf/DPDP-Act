@@ -66,7 +66,7 @@ test('banners in shadow roots and frames are found', async () => {
   process.env.ALLOW_PRIVATE_HOSTS = '127.0.0.1:4010';
   const server = await startFixture();
   try {
-    for (const path of ['/shadow', '/framed']) {
+    for (const path of ['/shadow', '/framed', '/wrapped', '/beside', '/unnamed']) {
       const result = await scan(`http://127.0.0.1:4010${path}`);
       const banner = result.findings.find((f) => f.id === 'consent-banner');
       assert.equal(banner.status, 'pass', `${path}: ${banner.detail}`);
@@ -82,7 +82,7 @@ test('pop-ups, hidden menus and framed forms are not cookie banners', async () =
   process.env.ALLOW_PRIVATE_HOSTS = '127.0.0.1:4010';
   const server = await startFixture();
   try {
-    for (const path of ['/popup', '/menu', '/form-frame']) {
+    for (const path of ['/popup', '/menu', '/form-frame', '/wrapped-none']) {
       const result = await scan(`http://127.0.0.1:4010${path}`);
       const banner = result.findings.find((f) => f.id === 'consent-banner');
       assert.equal(banner.status, 'na', `${path}: ${banner.detail}`);
