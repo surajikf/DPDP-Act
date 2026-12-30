@@ -87,14 +87,15 @@ test('wrong details are asked again, and nothing is saved', async () => {
   assert.equal((await db.listContacts()).length, 1);
 });
 
-test('a website that stops our checker says why in plain words, and what to do', async () => {
+test('a website that stops our checker says why in plain words', async () => {
   const guarded = await startFixture(4026, '/guarded');
   try {
     const response = await add({ host: 'http://guarded.test:4026/some/page?id=1' });
     assert.equal(response.status, 422);
     const html = await response.text();
     assert.match(html, /role="alert"><h2>guarded\.test only lets people in, not automatic tools<\/h2>[\s\S]*security guard called Cloudflare[\s\S]*prove they are human[\s\S]*The address is correct/);
-    assert.match(html, /add a phone number or an email below[\s\S]*IKF-DPDP-Checker[\s\S]*Copy message[\s\S]*error 403, Cloudflare/);
+    assert.match(html, /error 403, Cloudflare/);
+    assert.doesNotMatch(html, /What you can do/);
     assert.match(html, /name="host" value="http:\/\/guarded\.test:4026"/, 'the page that was pasted is left out');
     const shown = await publicCheck.POST(new Request('http://x.test/api/scan', { method: 'POST', body: JSON.stringify({ url: 'http://guarded.test:4026/x', authorised: true }), headers: { host: 'x.test', 'content-type': 'application/json' } }));
     assert.match(await shown.text(), /"kind":"robot","status":403,"guard":"Cloudflare"/);
