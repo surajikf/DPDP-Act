@@ -111,7 +111,7 @@ test('each report has one picture, on its first page, and only for a gap the che
   assert.equal(count('trackers-before-consent', 'consent-banner', 'form-notice', 'form-prechecked'), 1);
   for (const kind of ['summary', 'detailed']) {
     const [, first, ...others] = reportHtml(found('trackers-before-consent', 'consent-banner', 'form-notice'), Date.now(), { kind, shots: all }).split('<section');
-    assert.match(first, /<figure[\s\S]*Nothing here says how details are used/, kind);
+    assert.match(first, /<figure[\s\S]*Missing here: why you need these details[\s\S]*tell people before they send it/, kind);
     assert.doesNotMatch(others.join(''), /<figure/, kind);
   }
   const box = shots(shot('home', { banner: true }));

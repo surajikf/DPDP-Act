@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blocksAll, mailProvider, mainTools, techOf } from '../lib/tech.js';
+import { blocksAll, byGroup, GROUPS, MEANING, mailProvider, mainTools, oldTools, techOf } from '../lib/tech.js';
 import { cookies, home, requests, sample } from './samples.js';
 
 const empty = { assets: [], generator: '', description: 'About us', viewport: 'width=device-width', robots: '', marks: [], globals: [], versions: {} };
@@ -36,4 +36,23 @@ test('the technical check says good, bad or not known, never a guess', () => {
 test('the scan does not change the DPDP result', () => {
   assert.ok(sample.findings.every((f) => !/tech|speed/.test(f.id)));
   assert.doesNotThrow(() => techOf({ page: empty, home, requests, cookies, facts: undefined, side: {} }));
+});
+
+test('the add-ons, the theme, the hosting company and the versions are read', () => {
+  const site = 'https://shop.example/wp-content/';
+  const made = scan({ generator: 'WordPress 6.9.1', libraries: ['React', 'Swiper'], assets: [`${site}plugins/wp-rocket/a.js`, `${site}plugins/my-store-tool/a.js`, `${site}themes/astra-child/style.css`, 'https://checkout.razorpay.com/v1/checkout.js'] },
+    { side: { servers: ['ec2-1-2-3-4.ap-south-1.compute.amazonaws.com'], names: ['ns1.domaincontrol.com'] } });
+  const of = (id) => byGroup(made).find((g) => g.id === id)?.names;
+  assert.deepEqual([of('site'), of('theme'), of('addons'), of('server'), of('dns'), of('payments'), of('code')], [['WordPress 6.9.1'], ['Astra'], ['WP Rocket', 'My Store Tool'], ['Amazon Web Services'], ['GoDaddy'], ['Razorpay'], ['React', 'Swiper']]);
+  assert.deepEqual(names(scan({}, { side: { servers: ['amazonaws.com.evil.example'], names: ['ns.shop.example'] } })), []);
+  for (const id of Object.keys(GROUPS)) assert.ok(MEANING[id], `${id} is explained`);
+});
+
+test('old software, the certificate and fake emails: only what we could really see', () => {
+  assert.deepEqual(oldTools([{ name: 'jQuery', version: '3.4.1' }, { name: 'jQuery', version: '3.5.0' }, { name: 'PHP', version: '8.1.9' }, { name: 'PHP', version: '8.10.1' }, { name: 'Bootstrap' }]), ['jQuery 3.4.1', 'PHP 8.1.9']);
+  const ends = (days) => scan({}, { home: { ...home, headers: { 'content-encoding': 'br' }, links: [], certificate: { validTo: Date.now() / 1000 + days * 86_400 } } });
+  assert.deepEqual([state(ends(60), 'certificate'), state(ends(3), 'certificate'), state(ends(-2), 'certificate'), state(scan(), 'certificate')], ['good', 'bad', 'bad', 'unknown']);
+  assert.deepEqual([state(ends(60), 'compressed'), state(scan(), 'compressed'), state(scan(), 'old')], ['good', 'bad', 'unknown']);
+  const mail = (value) => state(scan({}, { side: { mail: value } }), 'spoof');
+  assert.deepEqual([mail({ spf: true, dmarc: true, blocks: true }), mail({ spf: true, dmarc: true, blocks: false }), mail({ spf: false, dmarc: false }), mail(null)], ['good', 'bad', 'bad', 'unknown']);
 });
