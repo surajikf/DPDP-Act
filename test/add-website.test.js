@@ -12,10 +12,10 @@ import { answer } from './samples.js';
 registerHooks({ resolve: (name, context, next) => next(name === 'next/server' ? 'next/server.js' : name, context) });
 for (const key of ['SUPABASE_DB_URL', 'POSTGRES_URL', 'DATABASE_URL', 'TURSO_DATABASE_URL', 'SHEET_WEBHOOK_URL', 'MAIL_WEBHOOK_URL', 'INSTANTLY_API_KEY', 'CLIENT_IP_HEADER']) delete process.env[key];
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dpdp-add-'));
-Object.assign(process.env, { GOOGLE_CLIENT_ID: 'client-1', GOOGLE_CLIENT_SECRET: 'secret-1', ADMIN_EMAILS: 'owner@ikf.test', PAGESPEED_API_KEY: 'test-key', ALLOW_PRIVATE_HOSTS: 'sample.test:4024,closed.test:4025' });
+Object.assign(process.env, { GOOGLE_CLIENT_ID: 'client-1', GOOGLE_CLIENT_SECRET: 'secret-1', ADMIN_EMAILS: 'owner@ikf.test', PAGESPEED_API_KEY: 'test-key', ALLOW_PRIVATE_HOSTS: 'sample.test:4024,closed.test:4025,guarded.test:4026' });
 // The made-up websites are on this computer.
 const realLookup = dns.lookup;
-dns.lookup = (host, ...rest) => realLookup(/^(sample|closed)\.test$/.test(host) ? '127.0.0.1' : host, ...rest);
+dns.lookup = (host, ...rest) => realLookup(/^(sample|closed|guarded)\.test$/.test(host) ? '127.0.0.1' : host, ...rest);
 let identity;
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, options) => {
@@ -85,6 +85,20 @@ test('wrong details are asked again, and nothing is saved', async () => {
     assert.match(await response.text(), /role="alert"[\s\S]*value="Keep me"/);
   }
   assert.equal((await db.listContacts()).length, 1);
+});
+
+test('a website that stops our checker says why in plain words, and what to do', async () => {
+  const guarded = await startFixture(4026, '/guarded');
+  try {
+    const response = await add({ host: 'http://guarded.test:4026/some/page?id=1' });
+    assert.equal(response.status, 422);
+    const html = await response.text();
+    assert.match(html, /role="alert"><h2>guarded\.test only lets people in, not automatic tools<\/h2>[\s\S]*security guard called Cloudflare[\s\S]*prove they are human[\s\S]*The address is correct/);
+    assert.match(html, /add a phone number or an email below[\s\S]*IKF-DPDP-Checker[\s\S]*Copy message[\s\S]*error 403, Cloudflare/);
+    assert.match(html, /name="host" value="http:\/\/guarded\.test:4026"/, 'the page that was pasted is left out');
+    const shown = await publicCheck.POST(new Request('http://x.test/api/scan', { method: 'POST', body: JSON.stringify({ url: 'http://guarded.test:4026/x', authorised: true }), headers: { host: 'x.test', 'content-type': 'application/json' } }));
+    assert.match(await shown.text(), /"kind":"robot","status":403,"guard":"Cloudflare"/);
+  } finally { guarded.closeAllConnections(); guarded.close(); }
 });
 
 test('a website that does not open is only added with someone to call', async () => {

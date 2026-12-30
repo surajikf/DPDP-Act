@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { CHECK_PATH, withBase } from '../lib/base.js';
+import { CHECKER_NAME, whyStopped } from '../lib/blocked.js';
 import { CONSENT } from '../lib/consent.js';
 import { resultPath } from '../lib/share.js';
 const LABEL = { pass: 'Good', fail: 'Fix', review: 'Check', na: 'Not needed', fixed: '✓ Fixed' };
@@ -74,7 +75,7 @@ async function streamScan(body, onEvent) {
       if (event.type === 'error') {
         throw Object.assign(friendly(event.error), {
           review: event.review === true, reason: event.reason || '',
-          seen: event.kind ? { kind: event.kind, status: event.status || 0, preview: typeof event.preview === 'string' && event.preview.startsWith('data:image/') ? event.preview : '' } : null,
+          seen: event.kind ? { kind: event.kind, status: event.status || 0, guard: String(event.guard || ''), preview: typeof event.preview === 'string' && event.preview.startsWith('data:image/') ? event.preview : '' } : null,
         });
       }
       if (event.type === 'done') return event.summary;
@@ -806,21 +807,14 @@ function Received({ lead, summary, company, email, phone }) {
   );
 }
 
-// Why the automatic check stopped, in plain words: [icon, headline, explanation].
-function blockedText(seen, host) {
-  const status = seen?.status || 0;
-  switch (seen?.kind) {
-    case 'http':
-      if (status === 404 || status === 410) return ['search', 'We could not find that page', `Nothing is published at this address on ${host}. Check the spelling. If it is right, our team can still check your website by hand.`];
-      if (status >= 500) return ['alert', `${host} is having a problem right now`, 'The website itself returned an error, so we could not read it. Try again later, or let our team check it by hand.'];
-      return ['shield', `${host} blocked our automatic check`, 'Many websites, especially large ones, use a security shield that stops automatic tools like ours. Your visitors can still open it, and our team can check it by hand instead.'];
-    case 'timeout': return ['clock', `${host} took too long to open`, 'We waited twice, but it did not load. It may be slow, down for a moment, or blocking automatic tools.'];
-    case 'robot': return ['shield', `${host} checks for robots first`, 'It asks visitors to prove they are not a robot. Our checker does not answer such questions, so it could not see the real page.'];
-    case 'empty': return ['alert', `${host} opened, but the page was blank`, 'It may still be loading, or need a login before anything shows.'];
-    case 'dns': return ['alert', `We could not find ${host} on the internet`, 'The website address is not answering right now, so nobody can open it at the moment. Check the address, or try again in a few minutes.'];
-    case 'notfound': return ['search', `There is no website at ${host}`, 'Check the spelling. The domain may also have expired.'];
-    default: return ['alert', `We could not open ${host}`, 'The website refused or dropped the connection when we tried to open it.'];
-  }
+// The website itself, without the page that was pasted with it. Text that is not an address stays as it is.
+function homeText(typed) {
+  const text = String(typed || '').trim();
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password) return text;
+    return url.protocol === 'http:' ? url.origin : url.host;
+  } catch { return text; }
 }
 
 const REVIEW_ICON = {
@@ -867,15 +861,17 @@ function ReviewForm({ url, reason, seen, company, phone }) {
   return (
     <form onSubmit={submit} className="card review">
       {(() => {
-        const [icon, headline, explain] = blockedText(seen, host);
+        const { icon, title, why, allow, later } = whyStopped(seen, host);
         return (
           <div className="review-head" role="alert">
             <span className={`review-icon icon-${icon}`} aria-hidden="true">
               <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{REVIEW_ICON[icon]}</svg>
             </span>
             <div>
-              <h2>{headline}</h2>
-              <p>{explain}</p>
+              <h2>{title}</h2>
+              <p>{why}</p>
+              {allow && <p>Is this your website? Ask the people who look after it to let in visits from “{CHECKER_NAME}”, then check again. Or let our team check it by hand.</p>}
+              {later && <p>You can try again in a few minutes, or let our team check it by hand.</p>}
             </div>
           </div>
         );
@@ -964,19 +960,22 @@ export default function Checker({ company, email, phone, emails = false, site = 
   async function check(event) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    setBusy('scan'); setError(''); setReview(null); setGate(false); setCodeFor(''); setSummary(null); setReport(null); setFound([]); setStep(STEPS[0]); setStarted(Date.now()); setTarget(String(form.get('url') || ''));
+    setBusy('scan'); setError(''); setReview(null); setGate(false); setCodeFor(''); setSummary(null); setReport(null); setFound([]); setStep(STEPS[0]); setStarted(Date.now()); 
+    // A pasted link to one page is shortened to the website, because the check starts at its home page.
+    const address = homeText(form.get('url'));
+    urlInput.current.value = address; setTarget(address);
     // The address in the browser belongs to the result on the page: clear the old one, then set the new one.
     if (new URLSearchParams(window.location.search).has('report')) window.history.replaceState(null, '', CHECK_PATH);
     try {
       const done = await streamScan(
-        { url: form.get('url'), authorised: form.get('authorised') === 'on' },
+        { url: address, authorised: form.get('authorised') === 'on' },
         (e) => (e.type === 'step' ? setStep(e.text) : setFound((list) => [...list, { text: e.text, tone: e.tone || 'info' }])),
       );
       setSummary(done);
       window.history.replaceState(null, '', resultPath(done.id, siteOf(done.url)));
     } catch (e) {
       setError(messageFor(e));
-      if (e?.review) setReview({ url: String(form.get('url') || ''), reason: e.reason || '', seen: e.seen, when: Date.now() });
+      if (e?.review) setReview({ url: address, reason: e.reason || '', seen: e.seen, when: Date.now() });
     }
     setBusy('');
   }

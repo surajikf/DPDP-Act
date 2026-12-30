@@ -184,6 +184,16 @@
     });
   });
 
+  document.querySelectorAll('[data-copy-text]').forEach((button) => {
+    const text = document.getElementById(button.dataset.copyText);
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      const label = button.textContent;
+      try { await navigator.clipboard.writeText(text.value); button.textContent = 'Copied'; } catch { text.select(); button.textContent = 'Select the text to copy it'; }
+      setTimeout(() => { button.textContent = label; }, 2000);
+    });
+  });
+
   // WhatsApp opens with the number and the words as they are now.
   document.querySelectorAll('[data-chat]').forEach((form) => {
     const { to, text } = form.elements;

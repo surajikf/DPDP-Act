@@ -51,7 +51,7 @@ export async function POST(request) {
         // mistakes in the address (not a website, wrong port…) just get the message.
         const review = error?.visitor ? error.review === true : true;
         // What we saw: the kind of failure and, if the site showed a page, a screenshot of it.
-        const seen = error?.visitor && error.kind ? { kind: error.kind, status: error.status || undefined, preview: error.preview || undefined } : {};
+        const seen = error?.visitor && error.kind ? { kind: error.kind, status: error.status || undefined, guard: error.guard || undefined, preview: error.preview || undefined } : {};
         send({ type: 'error', error: publicMessage(error), review, reason: review ? reasonOf(error) : undefined, ...seen });
       } finally {
         try { controller.close(); } catch { /* already closed */ }

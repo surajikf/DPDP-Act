@@ -7,6 +7,7 @@ import { answersTo, forgetSetting, GMAIL, isOn, keepSetting, lock, scriptOn, sen
 import { emailPage, MOST_ALERTS, PARTS, senderPage, settingsPage, summaryPage } from '../../lib/settings-view.js';
 import { exampleSummary, leftover, letterHtml, LETTERS, placesOf } from '../../lib/summary-email.js';
 import { audit, busy } from '../../lib/audit.js';
+import { homeUrl } from '../../lib/netguard.js';
 import { reasonOf } from '../../lib/errors.js';
 import { runSpeed, speedFor, speedOn, WHY } from '../../lib/speed.js';
 import { shotsFor } from '../../lib/shots.js';
@@ -176,7 +177,7 @@ async function show(request, { name: user, owner, email }) {
 
 // A form the team must correct. Shown again with what they typed.
 class Refused extends Error {
-  constructor(form, message) { super(message); this.form = form; }
+  constructor(form, message, seen = null) { super(message); this.form = form; this.seen = seen; }
 }
 
 // someone: false when the whole person may be left out, as for a new website.
@@ -362,7 +363,8 @@ const OTHER_CHANGES = {
       if (!error?.visitor) console.error('Check from the admin:', error);
       // A wrong address is corrected first. A website that only blocks our check is still a person to call.
       if (!reachable || (error?.visitor && (!error.review || error.kind === 'notfound'))) {
-        throw new Refused('site-new', error?.visitor ? `${error.message}${error.kind === 'notfound' || !error.review ? '' : ' To keep it in your list without a score, add a phone number or an email below.'}` : 'Our checker hit a problem. Nothing was saved. Please try again in a minute.');
+        const seen = error?.visitor && error.review ? { kind: error.kind, status: error.status, guard: error.guard, host: homeUrl(typed).hostname } : null;
+        throw new Refused('site-new', error?.visitor ? error.message : 'Our checker hit a problem. Nothing was saved. Please try again in a minute.', seen);
       }
       failed = reasonOf(error);
     }
@@ -594,7 +596,7 @@ async function changeSettings(kind, form, ctx) {
   }
 }
 
-const refusal = (error, form) => ({ form: error.form, message: error.message, values: Object.fromEntries([...form].map(([k, v]) => [k, String(v)])) });
+const refusal = (error, form) => ({ form: error.form, message: error.message, seen: error.seen, values: Object.fromEntries([...form].map(([k, v]) => [k, String(v)])) });
 
 async function change(form, { name: user, owner, email: mine }) {
   const kind = String(form.get('kind'));
@@ -640,6 +642,8 @@ async function change(form, { name: user, owner, email: mine }) {
     if (!(error instanceof Refused)) throw error;
     const bad = refusal(error, form);
     if (site && error.form !== 'site-new') return showSite(sites, site.host, { ...ctx, bad }, 422);
+    // The address comes back as it was checked: the website, without the page that was pasted with it.
+    try { const url = homeUrl(bad.values.host); bad.values.host = url.protocol === 'http:' ? url.origin : url.host; } catch { /* not an address: shown as typed */ }
     return html(addPage({ ctx: { ...ctx, bad: { ...bad, form: 'site-new' } } }), 422);
   }
 }

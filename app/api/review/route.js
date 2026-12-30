@@ -1,6 +1,6 @@
 import { sendAfter } from '../../../lib/after.js';
 import { saveLead } from '../../../lib/db.js';
-import { normaliseUrl } from '../../../lib/netguard.js';
+import { homeUrl } from '../../../lib/netguard.js';
 import { serverError } from '../../../lib/errors.js';
 import { afterReview } from '../../../lib/followup.js';
 import { BRAND } from '../../../lib/brand.js';
@@ -18,7 +18,7 @@ export async function POST(request) {
   if (!await allow(`review:${clientIp(request)}`, 5, 3_600_000)) return fail('Too many requests. Try again later.', 429);
 
   let url;
-  try { url = normaliseUrl(clean(body.url, 2000)).href; } catch { return fail('That does not look like a website address'); }
+  try { url = homeUrl(clean(body.url, 2000)).href; } catch { return fail('That does not look like a website address'); }
   const name = clean(body.name, 100);
   const email = clean(body.email, 200);
   const phone = clean(body.phone, 20);
