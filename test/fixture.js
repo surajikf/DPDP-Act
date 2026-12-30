@@ -48,7 +48,9 @@ const passes = robot('<script>setTimeout(() => { document.cookie = "passed=1; pa
 // A check always starts at the home page, so a test chooses which of the pages stands there.
 export function startFixture(port = 4010, front = '/') {
   const server = http.createServer((req, res) => {
-    if (server.front === '/guarded') { res.writeHead(403, { 'Content-Type': 'text/html', Server: 'cloudflare', 'cf-mitigated': 'challenge' }); res.end('<title>Just a moment...</title>'); return; }
+    // Turns away the first visit only.
+    if (server.front === '/guarded-once' && req.url === '/') { server.visits = (server.visits || 0) + 1; if (server.visits > 1) server.front = '/'; }
+    if (server.front.startsWith('/guarded')) { res.writeHead(403, { 'Content-Type': 'text/html', Server: 'cloudflare', 'cf-mitigated': 'challenge' }); res.end('<title>Just a moment...</title>'); return; }
     if (server.front === '/refused') { res.writeHead(403, { 'Content-Type': 'text/html' }); res.end('<h1>Forbidden</h1>'); return; }
     if (req.url === '/' && server.front !== '/') req.url = server.front;
     const body = req.url === '/robot-passes' ? (/passed=1/.test(req.headers.cookie || '') ? home : passes) : PAGES[req.url] ?? null;

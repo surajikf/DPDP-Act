@@ -93,7 +93,7 @@ test('a website that stops our checker says why in plain words', async () => {
     const response = await add({ host: 'http://guarded.test:4026/some/page?id=1' });
     assert.equal(response.status, 422);
     const html = await response.text();
-    assert.match(html, /role="alert"><h2>guarded\.test only lets people in, not automatic tools<\/h2>[\s\S]*security guard called Cloudflare[\s\S]*prove they are human[\s\S]*The address is correct/);
+    assert.match(html, /role="alert"><h2>guarded\.test did not let our checker in this time<\/h2>[\s\S]*security guard called Cloudflare[\s\S]*The address is correct/);
     assert.match(html, /error 403, Cloudflare/);
     assert.doesNotMatch(html, /What you can do/);
     assert.match(html, /name="host" value="http:\/\/guarded\.test:4026"/, 'the page that was pasted is left out');

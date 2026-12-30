@@ -113,17 +113,19 @@ test('a pasted link to one page is checked from the home page of that website', 
 });
 
 test('a robot check is waited for, and never scored as the website', async () => {
-  process.env.ALLOW_PRIVATE_HOSTS = '127.0.0.1:4010,127.0.0.1:4011,127.0.0.1:4012,127.0.0.1:4013';
-  const others = await Promise.all([startFixture(4011, '/robot-stays'), startFixture(4012, '/guarded'), startFixture(4013, '/refused')]);
+  process.env.ALLOW_PRIVATE_HOSTS = '127.0.0.1:4010,127.0.0.1:4011,127.0.0.1:4012,127.0.0.1:4013,127.0.0.1:4014';
+  const others = await Promise.all([startFixture(4011, '/robot-stays'), startFixture(4012, '/guarded'), startFixture(4013, '/refused'), startFixture(4014, '/guarded-once')]);
   const server = await startFixture(4010, '/robot-passes');
   try {
-    const [passed] = await Promise.all([
+    const [passed, second] = await Promise.all([
       scan('http://127.0.0.1:4010/'),
+      scan('http://127.0.0.1:4014/'),
       assert.rejects(scan('http://127.0.0.1:4011/'), (error) => error.visitor && error.review && error.kind === 'robot' && error.guard === 'Imperva'),
       assert.rejects(scan('http://127.0.0.1:4012/'), (error) => error.review && error.kind === 'robot' && error.status === 403 && error.guard === 'Cloudflare'),
       assert.rejects(scan('http://127.0.0.1:4013/'), (error) => error.review && error.kind === 'http' && error.status === 403 && error.guard === ''),
     ]);
     assert.equal(passed.findings.find((f) => f.id === 'policy-linked').status, 'pass', 'the real page is read');
+    assert.equal(second.findings.find((f) => f.id === 'policy-linked').status, 'pass', 'let in on the second visit');
   } finally {
     for (const s of others) { s.closeAllConnections(); s.close(); }
     server.closeAllConnections();
