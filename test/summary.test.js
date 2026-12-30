@@ -81,7 +81,7 @@ test('people who never asked us are not thanked for asking, and no report is pro
 
 test('the WhatsApp message says only what we know', () => {
   const say = (extra) => whatsappText({ person, host: 'shop.example', result: sample, speed, user: 'Priya Rao', ...extra });
-  assert.match(say(), /^Hello Asha Kulkarni, this is Priya Rao from IKF\.\n\nThank you for requesting a DPDP review of shop\.example\. Your summary report is ready\.\n\n• DPDP score: \d+ out of 100, with \d+ gaps to fix\n• Mobile speed: 38 out of 100\n• Built with: WordPress, /);
+  assert.match(say(), /^Hello Asha Kulkarni, this is Priya Rao from IKF\.\n\nThank you for requesting a DPDP review of shop\.example\. Your summary report is ready\.\n\n• DPDP score: \d+ out of 100, with \d+ privacy gaps to fix\n• Mobile speed: 38 out of 100\n• Built with: WordPress, /);
   assert.doesNotMatch(say({ speed: null }), /speed/i);
   assert.doesNotMatch(say({ result: { ...sample, tech: undefined } }), /Built with/);
   assert.doesNotMatch(say({ person: { name: 'Ravi' } }), /Thank you/);

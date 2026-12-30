@@ -32,7 +32,7 @@ test('the summary says what is wrong, and leaves how to fix it to the detailed r
   const short = textOf(reportHtml(sample, NOW, { kind: 'summary', speed }));
   const long = textOf(reportHtml(sample, NOW, { speed }));
   for (const text of [short, long]) for (const part of ['38', '₹250 crore', 'upper limits, not automatic charges', 'not legal advice']) assert.ok(text.includes(part), part);
-  for (const fix of ['Resize the pictures', 'Create a sitemap', 'What to correct', 'Browser safety settings', 'Score by area']) { assert.ok(long.includes(fix), fix); assert.ok(!short.includes(fix), fix); }
+  for (const fix of ['Resize the pictures', 'Create a sitemap', 'What to correct', 'add the missing settings', 'Score by area']) { assert.ok(long.includes(fix), fix); assert.ok(!short.includes(fix), fix); }
   for (const text of [short, long]) assert.match(text, /What your website is built with[\s\S]*WordPress[\s\S]*Google Analytics/);
   assert.match(short, /Technical check: \d+ of \d+ points are good/);
   assert.match(long, /Records which pages people open and what they click\./, 'each kind of tool is explained');
@@ -62,6 +62,22 @@ test('the summary names five problems, counts the others without giving them awa
   const late = textOf(reportHtml(sample, Date.parse('2027-06-01T10:00:00+05:30'), { kind: 'summary', speed }));
   assert.match(late, /The law already applies/);
   assert.doesNotMatch(late, /days? left|only about/);
+});
+
+test('both reports count, name and number the same problems', () => {
+  const few = { ...sample, findings: sample.findings.map((f) => ({ ...f, status: ['form-notice', 'https'].includes(f.id) ? 'fail' : 'pass' })) };
+  const clean = { ...sample, findings: sample.findings.map((f) => ({ ...f, status: 'pass' })) };
+  for (const [name, [result, fast]] of Object.entries({ ...CASES, few: [few, speed], clean: [clean, speed] })) {
+    const [short, long] = KINDS.map((kind) => reportHtml(result, NOW, { kind, speed: fast }));
+    const total = (html) => textOf(html).match(/(\d+) problems? on the website(: [^.]*?(?=\s+\d+ ))?/)?.slice(1).join('');
+    assert.equal(total(short), total(long), `${name}: the same total and parts`);
+    const numbered = [...long.split('<h2>The plan')[0].matchAll(/<(?:h3|b)>(\d+)\. ([^<]+)</g)].map(([, n, text]) => [Number(n), text]);
+    assert.deepEqual(numbered.map(([n]) => n), numbered.map((_, i) => i + 1), `${name}: every number once, in order`);
+    assert.equal(numbered.length, Number.parseInt(total(long), 10), `${name}: every problem is in the detailed report`);
+    const named = [...short.matchAll(/<h3>(\d+)\. ([^<]+)</g)].map(([, n, text]) => [Number(n), text]);
+    assert.equal(named.length, Math.min(5, numbered.length), name);
+    assert.deepEqual(named, numbered.slice(0, named.length), `${name}: the same names and numbers`);
+  }
 });
 
 test('names from a website cannot become part of the page', () => {

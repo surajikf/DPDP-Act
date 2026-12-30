@@ -21,8 +21,8 @@ test('every gap and open point is in the report once, in plain words', () => {
   const open = (status) => weak.findings.filter((f) => f.status === status);
   for (const f of open('fail')) assert.ok(text.includes(GAP[f.id].title) || text.includes((NEW_POLICY[f.id] || GAP[f.id]).missing), f.id); // this site has no policy
   for (const f of open('review')) assert.ok(text.includes(CONFIRM[f.id]), f.id);
-  assert.match(text, new RegExp(`${open('fail').length} gaps to fix on the website`));
-  assert.match(text, new RegExp(`${open('fail').length - 3} more gaps to close`));
+  assert.match(text, new RegExp(`${open('fail').length} problems on the website: ${open('fail').length} about privacy`));
+  assert.match(text, new RegExp(`${open('fail').length - 5} more privacy gaps to close`));
   assert.match(text, /The form we checked gives no explanation/);
   assert.doesNotMatch(text, NONSENSE);
 });
@@ -47,11 +47,11 @@ test('a site with no gaps is never told it has some', () => {
   assert.match(text, /A website check cannot judge this/, 'it never claims children are fine');
 });
 
-test('a missing cookie banner is not listed as a second urgent problem', () => {
+test('a missing cookie banner does not come before a problem of its own', () => {
   const findings = weak.findings.map((f) => ({ ...f, status: ['trackers-before-consent', 'consent-banner', 'rights-route'].includes(f.id) ? 'fail' : 'pass' }));
   const text = textOf(reportHtml({ ...weak, findings }, NOW));
-  assert.match(text, /The 2 problems to fix first/);
-  assert.match(text, /1 more gap to close/);
+  assert.match(text, /The 3 problems to fix first[\s\S]*1\. Tracking starts[\s\S]*2\. No clear way[\s\S]*3\. Visitors cannot say no/, 'it comes after the others');
+  assert.doesNotMatch(text, /more privacy gaps?/);
 });
 
 test('an unknown or old check still makes a safe report', () => {
