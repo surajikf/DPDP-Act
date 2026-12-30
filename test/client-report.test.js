@@ -43,7 +43,7 @@ test('every check has its own words, whatever its result', () => {
 test('a site with no gaps is never told it has some', () => {
   const text = textOf(reportHtml(withStatus('pass'), NOW));
   assert.match(text, /Your website looks good from outside/);
-  assert.doesNotMatch(text, /not yet ready|to fix first|more gaps?|these gaps|Most gaps|Law references/);
+  assert.doesNotMatch(text, /not yet ready|to fix first|more gaps?|these gaps|Most gaps/);
   assert.match(text, /A website check cannot judge this/, 'it never claims children are fine');
 });
 
@@ -52,6 +52,17 @@ test('a missing cookie banner does not come before a problem of its own', () => 
   const text = textOf(reportHtml({ ...weak, findings }, NOW));
   assert.match(text, /The 3 problems to fix first[\s\S]*1\. Tracking starts[\s\S]*2\. No clear way[\s\S]*3\. Visitors cannot say no/, 'it comes after the others');
   assert.doesNotMatch(text, /more privacy gaps?/);
+});
+
+test('the other duties name only what this website showed, and are never counted', () => {
+  const part = (result) => textOf(reportHtml(result, NOW)).match(/Other duties to check.*?₹150 crore/)[0];
+  assert.match(part(weak), /not counted as problems[\s\S]*filled in your forms[\s\S]*tools from Google, a foreign company/);
+  assert.match(part({ ...weak, facts: { ...weak.facts, trackers: [] }, tech: { checks: [], tools: [{ group: 'email', name: 'Google Workspace' }] } }), /Your website or your company email uses tools from Google, a foreign company/);
+  const plain = { ...weak, facts: { ...weak.facts, trackers: [] }, findings: weak.findings.filter((f) => f.id !== 'form-notice') };
+  assert.doesNotMatch(part(plain), /Your website|foreign|your forms/, 'nothing is said that we did not see');
+  const child = { ...plain, findings: plain.findings.map((f) => (f.id === 'children' ? { ...f, status: 'review' } : f)) };
+  assert.match(part(child), /seems to be for children/);
+  assert.match(part({ ...weak, facts: { ...weak.facts, trackers: ['Google Ads', 'Meta (Facebook) Pixel', 'CleverTap'] } }), /tools from Google and Meta \(Facebook\), which are foreign companies/);
 });
 
 test('an unknown or old check still makes a safe report', () => {
