@@ -26,6 +26,9 @@ export default {
   serverExternalPackages: ['playwright-core', '@sparticuz/chromium', '@libsql/client', 'postgres', 'nodemailer'],
   outputFileTracingIncludes: {
     '/api/scan': chromiumFiles,
+    '/api/outreach': chromiumFiles, // the cold email preview reads websites too
+    '/api/outreach/people': chromiumFiles,
+    '/api/outreach/pdf/**': [...chromiumFiles, ...reportFonts], // makes the proposal
     '/api/lead': chromiumFiles, // takes the pictures for the report after the form is sent
     '/admin': [...chromiumFiles, ...reportFonts], // looks for a phone number on a website, and sends the summary PDF
     '/api/report/**': [...chromiumFiles, ...reportFonts],

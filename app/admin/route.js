@@ -1,16 +1,17 @@
 import crypto from 'node:crypto';
-import { archiveSite, claimMail, contactMail, hit, unarchiveSite, accessOf, addContact, addNote, decideAccess, deleteContact, deleteLead, deleteNote, deleteNotesFor, deleteRequest, coldState, deleteSite, finishRequest, getLead, getScan, getCold, listRequests, listTeam, mailDropped, mailFailed, mailFailing, mailsForContact, mailsForLead, mailSent, notesFor, purgeOld, removeCold, saveFollowup, siteKey, storageWarning, updateCold, updateContact, updateLead, updateNote } from '../../lib/db.js';
+import { deleteAudited, archiveSite, claimMail, contactMail, hit, unarchiveSite, accessOf, addContact, addNote, decideAccess, deleteContact, deleteLead, deleteNote, deleteNotesFor, deleteRequest, coldState, deleteSite, finishRequest, getLead, getScan, getCold, listRequests, listTeam, mailDropped, mailFailed, mailFailing, mailsForContact, mailsForLead, mailSent, notesFor, purgeOld, removeCold, saveFollowup, siteKey, storageWarning, updateCold, updateContact, updateLead, updateNote } from '../../lib/db.js';
 import { later, sendAfter } from '../../lib/after.js';
 import { mailOn, sendEmailNow, sendMailNow, tryMailbox } from '../../lib/send.js';
 import { exampleEmail, hostOf, testEmail, WORDS } from '../../lib/mail.js';
 import { answersTo, forgetSetting, GMAIL, isOn, keepSetting, lock, scriptOn, senderOf, settings, unlock, wordsOf } from '../../lib/settings.js';
 import { emailPage, MOST_ALERTS, PARTS, senderPage, settingsPage, summaryPage } from '../../lib/settings-view.js';
-import { exampleSummary, leftover, letterHtml, LETTERS, placesOf } from '../../lib/summary-email.js';
+import { exampleSummary, leftover, auditedDrafts, letterHtml, LETTERS, placesOf, planDrafts } from '../../lib/summary-email.js';
 import { audit, busy } from '../../lib/audit.js';
 import { homeUrl } from '../../lib/netguard.js';
 import { reasonOf } from '../../lib/errors.js';
 import { runSpeed, speedFor, speedOn, WHY } from '../../lib/speed.js';
 import { shotsFor } from '../../lib/shots.js';
+import { BASE_PATH } from '../../lib/base.js';
 import { BRAND } from '../../lib/brand.js';
 import { clean, escapeHtml as e, isEmail } from '../../lib/http.js';
 import { currentUser, googleOn, safeNext, sameOrigin, signOutCookie } from '../../lib/admin-auth.js';
@@ -21,6 +22,8 @@ import { coldLink, chosenLeads, leadPage, leadsPage, rupees } from '../../lib/co
 import { afterContact, milestones, COLD, COLD_OUTCOMES, coldMark, coldNext, coldWaiting, conversation, facts, loadCold, pushStatus, syncCold, syncDue, wantOf } from '../../lib/cold.js';
 import { coldResults } from '../../lib/cold-results.js';
 import { outcomesPage } from '../../lib/cold-results-view.js';
+import { deletePlan, loadAudited, loadPlans, planKey, plansWaiting } from '../../lib/plans.js';
+import { auditedLines, auditedPage, auditedSitePage, chosenAudited, chosenPlans, examplesFor, planPage, plansPage } from '../../lib/plan-view.js';
 import { FRONT_DESK, PHONE_HELP, validPhone } from '../../lib/phone.js';
 import { instantlyOn } from '../../lib/instantly.js';
 import { withBase } from '../../lib/base.js';
@@ -55,7 +58,7 @@ const personLines = (sites) => sites.flatMap((s) => {
   return people.length ? people : [{ s }];
 });
 const WEBSITE_COLUMNS = [
-  ['Website', ({ s }) => s.host], ['Score', ({ s }) => s.score], ['Times checked', ({ s }) => s.scans.length], ['Last activity', ({ s }) => istStamp(s.last)],
+  ['Website', ({ s }) => s.host], ['Score', ({ s }) => s.score], ['Times checked', ({ s }) => s.scans.length], ['Times our check could not open it', ({ s }) => s.tries.length], ['Last activity', ({ s }) => istStamp(s.last)],
   ['Form', ({ l }) => (l ? 'Filled' : 'Not filled')], ['Form date', ({ l }) => (l ? istStamp(l.created) : '')],
   ['Name', ({ p }) => p?.name], ['Phone', ({ p }) => p?.phone], ['Email', ({ p }) => p?.email], ['Added by', ({ p, l }) => (p && !l ? p.author || 'Team' : '')],
   ['Agreed to updates and offers', ({ l }) => (l ? (l.marketing ? 'Yes' : 'No') : '')],
@@ -66,6 +69,17 @@ const LEAD_COLUMNS = [
   ['Name', (l) => l.name], ['Company', (l) => l.company], ['Role', (l) => l.role], ['Email', (l) => l.email], ['Phone', (l) => l.phone], ['Website', (l) => l.host],
   ['Service', (l) => l.service], ['Campaign', (l) => l.campaign], ['Last reply', (l) => istStamp(l.replied)], ['What they wrote', (l) => l.reply_text],
   ['Status', (l) => COLD[l.status].label], ['Next call or meeting', (l) => l.next_call], ['Looked after by', (l) => l.owner], ['Deal value', (l) => l.value || ''], ['What to do', (l) => l.next.why],
+];
+
+const PLAN_COLUMNS = [
+  ['Name', (p) => p.name], ['Company', (p) => p.company], ['Website', (p) => p.host], ['Email', (p) => p.email], ['Phone', (p) => p.phone], ['Form date', (p) => istStamp(p.created)],
+  ['Country', (p) => p.country], ['Emails a month', (p) => p.emails], ['What they sell', (p) => p.offer], ['Who to write to', (p) => p.roles.join(', ')], ['Companies they chose', (p) => p.people.map((x) => x.company.name).join(', ')],
+  ['Agreed to updates and offers', (p) => (p.marketing ? 'Yes' : 'No')], ['Status', (p) => STATUSES[p.status]], ['Next call', (p) => p.nextCall], ['Looked after by', (p) => p.owner], ['What to do', (p) => p.next.why],
+];
+
+const AUDITED_COLUMNS = [
+  ['Website', (x) => x.host], ['Company', (x) => x.name], ['Audited', (x) => istStamp(x.at)], ['Form', (x) => (x.plans.length ? 'Filled' : 'Not filled')], ['Name', (x) => x.plans[0]?.name], ['How far they got', (x) => x.stage],
+  ['Field', (x) => x.field], ['What they sell', (x) => x.offer], ['City', (x) => x.city], ['Companies they chose', (x) => x.chosen], ['Who to write to', (x) => x.roles],
 ];
 
 // ---------- Pages ----------
@@ -147,24 +161,48 @@ async function showSettings(part, edit, ctx, status = 200) {
   return html(settingsPage({ part, all, cold: part === 'cold' ? { on: instantlyOn(), state: await coldState() } : null, ctx }), status);
 }
 
+const proposalLink = (plan, ctx) => `${BRAND.publicUrl || `${ctx.origin}${BASE_PATH}`}/api/outreach/pdf/${encodeURIComponent(plan.token)}`;
+async function showAudited(host, { plans, ctx }) {
+  const site = (await loadAudited(plans)).find((s) => s.host === siteKey(host));
+  if (!site) return html(messagePage('That website is not here', 'It may have been deleted, or the address has a typing mistake.', ctx), 404);
+  const all = await settings({ fresh: true });
+  const [plan] = site.plans;
+  const drafts = plan ? planDrafts({ plan, link: proposalLink(plan, ctx), user: ctx.user, all }) : auditedDrafts({ host: site.host, name: site.name, companies: examplesFor(site), user: ctx.user, all });
+  return html(auditedSitePage({ site, drafts, ctx }));
+}
+async function showPlan(id, { plans, ctx }, status = 200) {
+  const plan = plans.find((p) => String(p.id) === String(id));
+  if (!plan) return html(messagePage('That enquiry is not here', 'It may have been deleted.', ctx), 404);
+  const [notes, mails, all] = await Promise.all([notesFor(planKey(plan.id)), mailsForLead(plan.id), settings({ fresh: true })]);
+  return html(planPage({ plan, notes, mails, drafts: planDrafts({ plan, link: proposalLink(plan, ctx), user: ctx.user, all }), next: plans.find((p) => p !== plan && p.next.rank >= 60), ctx }), status);
+}
+
 const ownersOnly = (ctx) => messagePage('Only the owner can do that', 'Ask the owner to approve people, change settings or delete things. Nothing was changed.', ctx);
 
 async function show(request, { name: user, owner, email }) {
   await purgeOld();
   const query = new URL(request.url).searchParams;
   const view = query.get('view');
-  const [sites, requests, team, cold] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : [], loadCold()]);
-  const ctx = { user, owner, email, counts: menuCounts(sites, requests, team, coldWaiting(cold)), ok: query.get('ok'), part: query.get('edit'), tab: query.get('tab') };
+  const [sites, requests, team, cold, plans] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : [], loadCold(), loadPlans()]);
+  const ctx = { origin: new URL(request.url).origin, user, owner, email, counts: menuCounts(sites, requests, team, coldWaiting(cold), plansWaiting(plans)), ok: query.get('ok'), part: query.get('edit'), tab: query.get('tab') };
   if (view === 'cold' && query.get('format') === 'fresh') return freshLeads(cold);
+  if (view === 'plans') return query.get('format') === 'csv' ? csvFile('cold-email-enquiries', PLAN_COLUMNS, chosenPlans(plans, query).list) : html(plansPage({ plans, query, ctx }));
+  if (view === 'audited') {
+    const audited = await loadAudited(plans);
+    if (query.get('format') === 'csv') return csvFile('campaign-websites', AUDITED_COLUMNS, auditedLines(chosenAudited(audited, query).list));
+    return html(auditedPage({ audited, query, ctx }));
+  }
+  if (query.get('audited')) return showAudited(query.get('audited'), { plans, ctx });
+  if (query.get('plan')) return showPlan(query.get('plan'), { plans, ctx });
   if (view === 'cold') return query.get('format') === 'csv' ? csvFile('leads', LEAD_COLUMNS, chosenLeads(cold, query, user).list) : showLeads(cold, query, ctx);
   // A saved link with a period is one to the cold emails.
   if (view === 'outcomes' && query.get('of') !== 'emails' && !query.get('period')) return html(websiteResultsPage({ months: await monthlyResults(), ctx }));
   if (view === 'outcomes') return html(outcomesPage({ results: await coldResults(cold, query.get('period')), ctx }));
   if (query.get('lead')) return showLead(clean(query.get('lead'), 200).toLowerCase(), { sites, cold, ctx });
   if (query.get('format') === 'csv') return csvFile('websites', WEBSITE_COLUMNS, personLines(chosenWebsites(sites, query, user).list));
-  if (view === 'requests') return html(requestsPage({ requests, sites, cold, ctx }));
+  if (view === 'requests') return html(requestsPage({ requests, sites, cold, plans, ctx }));
   if (view === 'team') return owner ? html(teamPage({ team, ctx })) : html(ownersOnly(ctx), 403);
-  if (view === 'settings') return owner ? showSettings(query.get('of') === 'emails' ? 'cold' : 'dpdp', query.get('edit'), ctx) : html(ownersOnly(ctx), 403);
+  if (view === 'settings') return owner ? showSettings(query.get('of') === 'emails' ? 'cold' : partOf(query.get('of')), query.get('edit'), ctx) : html(ownersOnly(ctx), 403);
   if (query.get('site')) return showSite(sites, query.get('site'), ctx);
   // These were pages of their own before. Saved links to them still work.
   if (view === 'results') return go('/admin?view=outcomes');
@@ -472,6 +510,39 @@ const LEAD_CHANGES = {
   async 'cold-delete'({ lead: l }) { await removeCold(l.email); return '/admin?view=cold&ok=deleted-cold'; },
 };
 
+// Changes to someone who planned a campaign on the cold email page.
+const onPlan = (id, ok) => `/admin?plan=${id}&ok=${ok}`;
+const PLAN_CHANGES = {
+  async 'plan-call'({ form, user, plan: p }) {
+    const note = clean(form.get('note'), 1000);
+    const outcome = String(form.get('outcome'));
+    if (outcome === 'note') {
+      if (!note) throw new Refused('plan-call', 'Write a note first.');
+      await addNote(planKey(p.id), note, { author: user });
+      return onPlan(p.id, 'note');
+    }
+    if (!Object.hasOwn(OUTCOMES, outcome)) throw new Refused('plan-call', 'Choose how the call went.');
+    const after = afterCall(outcome, p.status, callDay(form, 'plan-call'));
+    await saveFollowup({ host: planKey(p.id), ...after, owner: p.owner || user });
+    if (note) await addNote(planKey(p.id), note, { author: user });
+    await addNote(planKey(p.id), `${callLine(outcome)}${after.nextCall ? ` Next call ${dayText(after.nextCall)}.` : ''}`, { author: user, kind: 'log' });
+    const back = String(form.get('back') || '');
+    return back ? `/admin?view=plans&show=${encodeURIComponent(back)}&ok=call&did=${p.id}` : onPlan(p.id, 'call');
+  },
+  async 'plan-person'({ form, plan: p }) {
+    await updateLead(p.id, person(form, 'plan-person', { emailNeeded: true }));
+    return onPlan(p.id, 'contact');
+  },
+  async 'plan-note-edit'({ form, plan: p, id }) {
+    const note = clean(form.get('note'), 1000);
+    if (!note) throw new Refused(`note-${id}`, 'Write something in the note.');
+    await updateNote(id, planKey(p.id), note);
+    return onPlan(p.id, 'note');
+  },
+  async 'plan-note-delete'({ plan: p, id }) { await deleteNote(id, planKey(p.id)); return onPlan(p.id, 'deleted-note'); },
+  async 'plan-delete'({ plan: p }) { await deletePlan(p.id); return '/admin?view=plans&ok=deleted-plan'; },
+};
+
 // Only for owners. Owners themselves come from ADMIN_EMAILS and cannot be changed here.
 const TEAM_CHANGES = { 'team-approve': ['approved', 'approved'], 'team-remove': ['refused', 'removed'] };
 async function changeTeam(kind, form, user) {
@@ -482,8 +553,10 @@ async function changeTeam(kind, form, user) {
   return `/admin?view=team&ok=${ok}`;
 }
 
-// The Settings page, also only for owners. part is 'dpdp' or 'cold'.
-const onSettings = (part, ok, edit = '') => `/admin?view=settings${part === 'cold' ? '&of=emails' : ''}${edit && `&edit=${edit}`}&ok=${ok}`;
+// The Settings page, also only for owners. part is 'dpdp', 'plans' or 'cold'.
+const OF = { plans: '&of=plans', cold: '&of=emails' };
+const partOf = (of) => ({ plans: 'plans', cold: 'cold' }[of] || 'dpdp');
+const onSettings = (part, ok, edit = '') => `/admin?view=settings${OF[part] || ''}${edit && `&edit=${edit}`}&ok=${ok}`;
 const mailWords = (form) => ({ subject: clean(form.get('subject'), 200).replace(/\s+/g, ' '), title: clean(form.get('title'), 200).replace(/\s+/g, ' '), body: clean(form.get('body'), 3000).replace(/\r\n?/g, '\n') });
 const SETTINGS_CHANGES = {
   async 'settings-mail'({ form, user, id }) {
@@ -521,7 +594,7 @@ const SETTINGS_CHANGES = {
   },
   async 'settings-sender'({ form, user, part, all }) {
     const method = String(form.get('method'));
-    if ((method === 'same' && part === 'cold') || (method === 'script' && scriptOn())) {
+    if ((method === 'same' && part !== 'dpdp') || (method === 'script' && scriptOn())) {
       await keepSetting(`send:${part}`, { method }, user);
       return onSettings(part, 'settings');
     }
@@ -558,26 +631,26 @@ const SETTINGS_CHANGES = {
 };
 // The two emails with the summary report. Only words that differ from ours are kept.
 async function changeSummary(kind, form, ctx, id) {
-  const { key, chat, subject: ourSubject = '', body: ourBody } = LETTERS[id];
+  const { key, chat, part = 'dpdp', subject: ourSubject = '', body: ourBody } = LETTERS[id];
   const { subject, body } = mailWords(form); // a WhatsApp message has no subject
   if (kind === 'settings-preview') return Response.json(exampleSummary(id, { subject, body }), { headers: { 'Cache-Control': 'no-store' } });
-  const original = async (ok) => { await forgetSetting(key); return go(onSettings('dpdp', ok, id)); };
+  const original = async (ok) => { await forgetSetting(key); return go(onSettings(part, ok, id)); };
   if (kind === 'settings-summary-original') return original('original');
   if (kind !== 'settings-summary') return null;
   const places = placesOf(id);
   const wrong = [...`${subject} ${body}`.matchAll(/\{([^{}]*)\}/g)].find(([, word]) => !Object.hasOwn(places, word));
   const why = !body || (!chat && !subject) ? (chat ? 'Fill in the message.' : 'Fill in the subject and the message.') : wrong ? `We do not know ${wrong[0]} in this ${chat ? 'message' : 'email'}. You can use ${Object.keys(places).map((k) => `{${k}}`).join(', ')}.` : '';
-  if (why) return showSettings('dpdp', id, { ...ctx, bad: refusal(new Refused('mail', why), form) }, 422);
+  if (why) return showSettings(part, id, { ...ctx, bad: refusal(new Refused('mail', why), form) }, 422);
   if (subject === ourSubject && body === ourBody) return original('settings');
   await keepSetting(key, chat ? { body } : { subject, body }, ctx.user);
-  return go(onSettings('dpdp', 'settings', id));
+  return go(onSettings(part, 'settings', id));
 }
 async function changeSettings(kind, form, ctx) {
   const id = String(form.get('id') || '');
   if (Object.hasOwn(LETTERS, id)) return changeSummary(kind, form, ctx, id);
   const needsId = /-(mail|original|preview|switch)$/.test(kind);
   if ((needsId || id) && !Object.hasOwn(WORDS, id)) return null;
-  const part = id ? WORDS[id].part : form.get('of') === 'cold' ? 'cold' : 'dpdp';
+  const part = id ? WORDS[id].part : partOf(form.get('of'));
   if (kind === 'settings-preview') {
     const { subject, html: body } = exampleEmail(id, { ...WORDS[id], ...mailWords(form) });
     return Response.json({ subject, html: body }, { headers: { 'Cache-Control': 'no-store' } });
@@ -598,12 +671,12 @@ async function changeSettings(kind, form, ctx) {
 
 const refusal = (error, form) => ({ form: error.form, message: error.message, seen: error.seen, values: Object.fromEntries([...form].map(([k, v]) => [k, String(v)])) });
 
-async function change(form, { name: user, owner, email: mine }) {
+async function change(form, { name: user, owner, email: mine }, origin) {
   const kind = String(form.get('kind'));
   const id = Number(form.get('id'));
   const host = siteKey(clean(form.get('host'), 200));
-  const [sites, requests, team, cold] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : [], loadCold()]);
-  const ctx = { user, owner, email: mine, counts: menuCounts(sites, requests, team, coldWaiting(cold)) };
+  const [sites, requests, team, cold, plans] = await Promise.all([loadSites(), listRequests(), owner ? listTeam() : [], loadCold(), loadPlans()]);
+  const ctx = { origin, user, owner, email: mine, counts: menuCounts(sites, requests, team, coldWaiting(cold), plansWaiting(plans)) };
   const site = sites.find((s) => s.host === host);
   const gone = () => html(messagePage('That is not here any more', 'Someone may have deleted it. Nothing was changed.', ctx), 404);
 
@@ -627,6 +700,21 @@ async function change(form, { name: user, owner, email: mine }) {
     try { return go(await LEAD_CHANGES[kind]({ form, user, lead, id })); } catch (error) {
       if (!(error instanceof Refused)) throw error;
       return showLead(email, { sites, cold, ctx: { ...ctx, bad: refusal(error, form) } }, 422);
+    }
+  }
+  if (kind === 'audited-delete') {
+    if (!(await loadAudited(plans)).some((s) => s.host === host && s.visits.length)) return gone();
+    if (form.get('sure') !== '1') return html(confirmPage(form, `/admin?audited=${encodeURIComponent(host)}`, ctx));
+    await deleteAudited(host);
+    return go('/admin?view=audited&ok=deleted-audited');
+  }
+  if (Object.hasOwn(PLAN_CHANGES, kind)) {
+    const plan = plans.find((p) => String(p.id) === form.get('plan'));
+    if (!plan || (kind.startsWith('plan-note-') && !(Number.isSafeInteger(id) && id > 0))) return gone();
+    if (kind.endsWith('-delete') && form.get('sure') !== '1') return html(confirmPage(form, `/admin?plan=${plan.id}`, ctx));
+    try { return go(await PLAN_CHANGES[kind]({ form, user, plan, id })); } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      return showPlan(plan.id, { plans, ctx: { ...ctx, bad: refusal(error, form) } }, 422);
     }
   }
   const task = Object.hasOwn(SITE_CHANGES, kind) ? SITE_CHANGES[kind] : Object.hasOwn(OTHER_CHANGES, kind) ? OTHER_CHANGES[kind] : null;
@@ -683,6 +771,6 @@ export async function POST(request) {
       const host = siteKey(clean(form.get('host'), 200));
       return html(loginPage({ next: host ? `/admin?site=${encodeURIComponent(host)}` : '/admin', error: 'You were signed out, so your last change was not saved. Please sign in and do it again.' }), 403);
     }
-    return await change(form, me);
+    return await change(form, me, new URL(request.url).origin);
   } catch (error) { return failed(error, user || ''); }
 }

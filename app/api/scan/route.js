@@ -1,9 +1,10 @@
 import { audit, busy } from '../../../lib/audit.js';
 import { sendAfter } from '../../../lib/after.js';
-import { getScan } from '../../../lib/db.js';
+import { getScan, saveVisit, siteKey } from '../../../lib/db.js';
 import { summary } from './summary.js';
 import { publicMessage, reasonOf } from '../../../lib/errors.js';
 import { allow, clientIp, fail, readJson } from '../../../lib/http.js';
+import { homeUrl } from '../../../lib/netguard.js';
 import { scanId } from '../../../lib/share.js';
 
 export const runtime = 'nodejs';
@@ -20,6 +21,8 @@ export async function GET(request) {
   if (!result) return fail('That check was not found. Please run it again.', 404);
   return Response.json({ summary: await summary(id, result) }, { headers: { 'Cache-Control': 'no-store' } });
 }
+
+const hostOf = (url) => { try { return siteKey(homeUrl(url).href); } catch { return ''; } };
 
 export async function POST(request) {
   let body;
@@ -52,6 +55,8 @@ export async function POST(request) {
         const review = error?.visitor ? error.review === true : true;
         // What we saw: the kind of failure and, if the site showed a page, a screenshot of it.
         const seen = error?.visitor && error.kind ? { kind: error.kind, status: error.status || undefined, guard: error.guard || undefined, preview: error.preview || undefined } : {};
+        // The team sees which websites could not be checked, and why. A mistyped address is not one of them.
+        if (!error?.visitor || (error.kind && error.kind !== 'notfound')) await saveVisit('dpdp', hostOf(body.url), { kind: error?.visitor ? error.kind : 'ours', status: seen.status, guard: seen.guard });
         send({ type: 'error', error: publicMessage(error), review, reason: review ? reasonOf(error) : undefined, ...seen });
       } finally {
         try { controller.close(); } catch { /* already closed */ }

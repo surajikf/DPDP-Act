@@ -21,7 +21,7 @@ export async function GET(request, { params }) {
     const lead = await getLeadByToken(token);
     result = lead ? JSON.parse(lead.result) : await getScan(token);
   } catch (error) { return serverError(error); }
-  if (!result) return fail('Report not found', 404);
+  if (!result || result.campaign) return fail('Report not found', 404); // a cold email enquiry has a proposal instead
   if (!Array.isArray(result.findings)) return fail('This lead asked for a manual review: the automatic check failed, so there is no report.', 404);
   const host = (() => { try { return new URL(result.finalUrl).hostname.replace(/[^a-z0-9.-]/gi, ''); } catch { return 'website'; } })();
   const kind = new URL(request.url).searchParams.get('type') === 'summary' ? 'summary' : 'detailed';

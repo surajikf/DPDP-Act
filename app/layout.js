@@ -4,6 +4,7 @@ import { BRAND, DISCLAIMER } from '../lib/brand.js';
 import { withBase } from '../lib/base.js';
 import { SEO, shareImage } from '../lib/seo.js';
 import { publicHome } from '../lib/origin.js';
+import { SiteLogo, SiteNote } from './site-name.js';
 
 // IKF's site uses Sora. next/font downloads it at build time and serves it locally.
 const sora = Sora({ subsets: ['latin'], display: 'swap', variable: '--font-sora' });
@@ -34,10 +35,7 @@ export default function RootLayout({ children }) {
         <a href="#main" className="skip-link">Skip to main content</a>
         <header className="site-header">
           <div className="wrap header-inner">
-            <a href={withBase('/')} className="logo" aria-label={`${BRAND.company} ${BRAND.product} home`}>
-              <img src={withBase('/ikf-logo-white.svg')} alt={BRAND.company} width="72" height="41" />
-              <span>{BRAND.product}</span>
-            </a>
+            <SiteLogo company={BRAND.company} product={BRAND.product} />
             <nav className="header-links">
               <a href={BRAND.website} className="header-site">ikf.co.in</a>
               <a href={`tel:${tel}`} className="header-call">Call {BRAND.contactPhone}</a>
@@ -51,7 +49,7 @@ export default function RootLayout({ children }) {
               <img src={withBase('/ikf-logo-white.svg')} alt={BRAND.company} width="64" height="36" />
               <p>A free tool by {BRAND.legalName}</p>
             </div>
-            <p className="footer-note">{DISCLAIMER}</p>
+            <SiteNote text={DISCLAIMER} />
             <p className="footer-links">
               <a href={withBase('/privacy')}>Privacy Policy</a> · <a href={withBase('/data-request')}>Data requests and grievances</a> · <a href={BRAND.website}>ikf.co.in</a>
             </p>

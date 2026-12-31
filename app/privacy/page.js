@@ -13,16 +13,18 @@ export default function Privacy() {
     <article className="policy">
       <h1>Privacy Policy</h1>
       <p className="muted">Last updated: {date} · <a href={withBase('/privacy/hi')} hrefLang="hi" lang="hi">हिन्दी में पढ़ें</a></p>
-      <p>This policy is for the {BRAND.product}, a free tool by {BRAND.legalName} (“{BRAND.company}”, “we”). It explains what we do with your personal data under India’s Digital Personal Data Protection Act, 2023 (DPDP Act).</p>
+      <p>This policy is for the {BRAND.product} and our Cold Email Opportunity Audit, two free tools by {BRAND.legalName} (“{BRAND.company}”, “we”). It explains what we do with your personal data under India’s Digital Personal Data Protection Act, 2023 (DPDP Act).</p>
 
       <h2>What we collect and why</h2>
       <p>We collect your name, email address, phone number (if you give it) and network (IP) address. We use your personal data to provide your audit, contact you about it, answer your requests and prevent misuse. This table shows each detail and its purpose.</p>
       <div className="table-wrap"><table>
         <thead><tr><th scope="col">When</th><th scope="col">What we collect</th><th scope="col">Why</th></tr></thead>
         <tbody>
-          <tr><td>You check a website</td><td>The website address and the results. We do not ask who you are.</td><td>To show you the score and compare later checks.</td></tr>
+          <tr><td>You check a website</td><td>The website address and the results. We do not ask who you are.</td><td>To show you the score, compare later checks, and let our team see which websites were checked.</td></tr>
           <tr><td>You fill in our form</td><td>Your name, work email address and, if you give it, phone number. Also what you agreed to, and when.</td><td>To prepare your website audit or review and contact you about it.</td></tr>
-          <tr><td>You tick the box for updates</td><td>Your name and email address.</td><td>To invite you to check your website again and send DPDP updates and offers.</td></tr>
+          <tr><td>You use the Cold Email Opportunity Audit</td><td>The website address, what the company sells, the companies we showed for it and the choices you made. We do not ask who you are.</td><td>To show new companies first next time, and let our team see which websites were audited.</td></tr>
+          <tr><td>You ask for a cold email proposal</td><td>Your name, work email address and, if you give it, phone number. Also the campaign you planned, what you agreed to, and when.</td><td>To prepare your proposal and contact you about it.</td></tr>
+          <tr><td>You tick the box for updates</td><td>Your name and email address.</td><td>To invite you to check your website again and send DPDP updates and offers. On the cold email page: to send updates and offers from us.</td></tr>
           <tr><td>Our team talks to you</td><td>Short notes about our calls and messages.</td><td>To remember what you asked for.</td></tr>
           <tr><td>You send a data request</td><td>Your email address and message.</td><td>To answer your request and keep a record of the answer.</td></tr>
           <tr><td>You use this website</td><td>Your network (IP) address, for up to 2 days.</td><td>To stop misuse, such as too many checks.</td></tr>

@@ -99,6 +99,11 @@ test('a website that stops our checker says why in plain words', async () => {
     assert.match(html, /name="host" value="http:\/\/guarded\.test:4026"/, 'the page that was pasted is left out');
     const shown = await publicCheck.POST(new Request('http://x.test/api/scan', { method: 'POST', body: JSON.stringify({ url: 'http://guarded.test:4026/x', authorised: true }), headers: { host: 'x.test', 'content-type': 'application/json' } }));
     assert.match(await shown.text(), /"kind":"robot","status":403,"guard":"Cloudflare"/);
+    assert.match(await see(''), /guarded\.test[\s\S]*Our check could not open it, just now[\s\S]*Form not filled/, 'a visitor without a form is in the list too');
+    assert.match(await see('?site=guarded.test'), /guarded\.test did not let our checker in[\s\S]*security guard called Cloudflare[\s\S]*Could not be checked:/);
+    assert.equal((await db.listVisits('dpdp')).length, 1, 'only the check of the visitor is kept');
+    await db.deleteSite('guarded.test', []);
+    assert.equal((await db.listVisits('dpdp')).length, 0);
   } finally { guarded.closeAllConnections(); guarded.close(); }
 });
 
